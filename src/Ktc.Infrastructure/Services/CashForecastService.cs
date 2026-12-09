@@ -142,7 +142,7 @@ public class CashForecastService : ICashForecastService
             await StoreSnapshotsAsync(reads.Where(r => r.Units != null).Select(r => (r.Atm.Id, r.Atm.Name, r.Units!)), today, nowUtc, ct);
             var withLoads = reads.Count(r => r.Loads is { Count: > 0 });
             if (reads.Length > 0 && withLoads < reads.Count(r => r.Units != null))
-                warnings.Add($"Loaded count: KTC replenishment records gave it for {withLoads} of {reads.Count(r => r.Units != null)} ATM(s); the others use the daily snapshots (loaded stays blank until a snapshot follows a replenishment).");
+                warnings.Add($"Loaded count: KTC replenishment records gave it for {withLoads} of {reads.Count(r => r.Units != null)} ATM(s); the others use the daily snapshots (loaded stays blank until a snapshot follows a replenishment). KTC's replenishment records are slow, so they are read gradually (about 20 ATMs per 10 minutes) and kept for hours; the rest follow in the next runs.");
             if (CashForecastRules.DuplicateNameWarning(atms.Select(a => (a.Id, a.Name))) is { } dupWarning) warnings.Add(dupWarning);
             var noUnits = reads.Count(r => r.Units == null);
             if (noUnits > 0) warnings.Add($"KTC did not return the cash units of {noUnits} ATM(s); they show no forecast.");

@@ -395,13 +395,21 @@ public class KtcStoreOptions
     {
         ["Atms"] = 120, ["Incidents"] = 60, ["HistIncidents"] = 900, ["Tickets"] = 120, ["Ticket"] = 300, ["TicketDetails"] = 300,
         ["Tx"] = 120, ["TxPast"] = 1800, ["Transaction"] = 3600, ["TxDetails"] = 600, ["AtmGeneral"] = 900, ["Replenishment"] = 600, ["CashUnits"] = 120,
-        ["ReplLoads"] = 3600, ["EjCounters"] = 900, ["SearchEj"] = 900, ["Availability"] = 900, ["Hardware"] = 120, ["Counters"] = 300
+        ["ReplLoads"] = 21600, ["EjCounters"] = 900, ["SearchEj"] = 900, ["Availability"] = 900, ["Hardware"] = 120, ["Counters"] = 300
     };
     /// <summary>
     /// Transactions of today ("up to now") are refreshed by asking KTC only for what is new since the last read (a few hundred rows instead of a whole day,
     /// 60,000 or more) and merging it into the stored copy. The whole day is re-read every FullRefreshMinutes to pick up later changes to older rows.
     /// </summary>
     public bool IncrementalTransactions { get; set; } = true;
+    /// <summary>
+    /// Calls that are slow on KTC and have no stored copy yet are read from KTC at most this many times per 10 minutes (call name -> count); the rest answer
+    /// "not read yet" and are read in later runs, so a first run over a large estate does not send hundreds of slow requests at once.
+    /// ReplLoads = the replenishment records of one ATM (24 to 46 s each on a loaded KTC).
+    /// </summary>
+    public Dictionary<string, int> ColdReadsPerTenMinutes { get; set; } = new() { ["ReplLoads"] = 20 };
+    /// <summary>Calls whose stored copy is used even for a "read KTC now" request (Recalculate, dashboard refresh): they change rarely and are slow.</summary>
+    public List<string> IgnoreBypass { get; set; } = new() { "ReplLoads" };
     public int FullRefreshMinutes { get; set; } = 30;
     /// <summary>The new part is read from this many minutes before the last read, so rows that reached KTC late are not missed.</summary>
     public int OverlapMinutes { get; set; } = 3;

@@ -39,7 +39,8 @@ public class KtcStoreTests
         public Task<AtmGeneral?> GetAtmGeneralAsync(string atmId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<AtmReplenishment?> GetReplenishmentAsync(string atmId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<(IReadOnlyList<CashUnitLevel>? Units, IReadOnlyList<string> Warnings)> GetCashUnitsAsync(string atmId, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<KtcLoad>?> GetReplenishmentLoadsAsync(string atmId, int days, CancellationToken ct = default) => throw new NotImplementedException();
+        public int LoadCalls;
+        public Task<IReadOnlyList<KtcLoad>?> GetReplenishmentLoadsAsync(string atmId, int days, CancellationToken ct = default) { Interlocked.Increment(ref LoadCalls); return Task.FromResult<IReadOnlyList<KtcLoad>?>(new List<KtcLoad>()); }
         public Task<AtmEjCounters?> GetEjCountersAsync(string atmId, int days, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<TransactionDetails?> GetTransactionDetailsAsync(string id, string? atmId, DateTime? timeUtc, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<EjEntryDto>> SearchEjAsync(EjQuery query, CancellationToken ct = default) => throw new NotImplementedException();
@@ -183,5 +184,36 @@ public class KtcStoreIncrementalTests
         k.Rows.Add(T("late", DateTime.UtcNow.AddSeconds(-30)));
         await Tx(s, k, day, false); k.Rows.Add(T("x", DateTime.UtcNow.AddSeconds(-1)));
         (await Tx(s, k, day, bypass: true))!.Select(t => t.Id).Should().Equal("x", "late");
+    }
+}
+
+
+public class KtcStoreColdReadTests
+{
+    static KtcStore Make(KtcStoreOptions? o = null)
+    {
+        var sc = new ServiceCollection(); var name = Guid.NewGuid().ToString();
+        sc.AddDbContext<KtcDbContext>(x => x.UseInMemoryDatabase(name));
+        return new KtcStore(sc.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Options.Create(o ?? new KtcStoreOptions()), NullLogger<KtcStore>.Instance);
+    }
+    static Task<List<KtcLoad>?> Loads(KtcStore s, KtcStoreTests.FakeKtc k, string atm) =>
+        s.GetAsync<List<KtcLoad>>("svc", "ReplLoads", System.Text.Json.JsonSerializer.Serialize(new IdDaysArgs(atm, 30), KtcOps.Json), 21600, k, default);
+
+    [Fact]
+    public async Task Slow_calls_without_a_copy_are_limited_per_ten_minutes_and_the_rest_wait()
+    {
+        var s = Make(new KtcStoreOptions { ColdReadsPerTenMinutes = new() { ["ReplLoads"] = 3 } }); var k = new KtcStoreTests.FakeKtc();
+        var results = new List<List<KtcLoad>?>();
+        for (int i = 0; i < 6; i++) results.Add(await Loads(s, k, "atm" + i));
+        k.LoadCalls.Should().Be(3); results.Take(3).Should().OnlyContain(r => r != null); results.Skip(3).Should().OnlyContain(r => r == null);
+        await Loads(s, k, "atm0"); k.LoadCalls.Should().Be(3);      // a stored copy is never limited
+    }
+
+    [Fact]
+    public async Task Stored_replenishment_copy_is_used_even_when_KTC_is_asked_to_be_read_now()
+    {
+        var s = Make(); var k = new KtcStoreTests.FakeKtc(); await Loads(s, k, "atm1");
+        using (KtcStoreBypass.Begin()) await Loads(s, k, "atm1");
+        k.LoadCalls.Should().Be(1);
     }
 }
