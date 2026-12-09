@@ -166,6 +166,8 @@ public class CashForecastOptions
     public bool EnableSnapshotJob { get; set; } = true;
     /// <summary>The background job refreshes the stored forecast when it is older than this many minutes (0 = only the daily run). Pages always show the stored result.</summary>
     public int RefreshMinutes { get; set; } = 60;
+    /// <summary>Older days not stored yet that one run reads from KTC (one call per day, newest first). Lower it if KTC is slow; the history then fills over more runs.</summary>
+    public int MaxBackfillDaysPerRun { get; set; } = 3;
     /// <summary>A cassette counts as out of cash at or below this many notes.</summary>
     public long LowNotes { get; set; } = 50;
     /// <summary>Suggested visit = earliest run-out minus this many days.</summary>

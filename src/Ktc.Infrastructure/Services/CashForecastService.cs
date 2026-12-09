@@ -92,14 +92,31 @@ public class CashForecastService : ICashForecastService
             // ---- actual cash per ATM and day (transactions of the lookback, from local midnight) -> CashDailyUsage ----
             var lookback = Math.Clamp(_ktc.CounterLookbackDays, 1, 31);
             var fromDay = today.AddDays(-lookback);
-            IReadOnlyList<TransactionDto> tx = Array.Empty<TransactionDto>();
-            // Finished days never change: once the whole lookback is stored, only yesterday and today are read from KTC (about 2 days of rows instead of the whole lookback).
-            var storedDays = (await _uow.Repo<CashDailyUsage>().Query().AsNoTracking().Where(u => u.Day >= fromDay && u.Day < today.AddDays(-1)).Select(u => u.Day).Distinct().CountAsync(ct));
-            if (storedDays >= lookback - 1 && lookback > 2) { fromDay = today.AddDays(-1); _log.LogDebug("Cash history stored for {Days} day(s): reading only yesterday and today from KTC", storedDays); }
-            try { tx = await _data.SearchTransactionsAsync(new TransactionQuery(From: _clock.LocalDateToUtc(fromDay), To: nowUtc), ct); }
-            catch (Exception ex) { warnings.Add("Transactions could not be read: " + ex.Message); }
-            await StoreDailyAsync(atms, tx, fromDay, today, nowUtc, ct);
-            await StoreHourlyAsync(tx, fromDay, ct);
+            var txAll = new List<TransactionDto>();
+            // One KTC call per day (about 22,000 rows, not the whole lookback in one 75 s call). Today and yesterday are always read; older days
+            // only when they are not stored yet, newest first and at most MaxBackfillDaysPerRun per run, so the history fills in over a few runs.
+            var haveDays = (await _uow.Repo<CashDailyUsage>().Query().AsNoTracking().Where(u => u.Day >= fromDay).Select(u => u.Day).Distinct().ToListAsync(ct)).ToHashSet();
+            var missing = Enumerable.Range(2, Math.Max(0, lookback - 1)).Select(i => today.AddDays(-i)).Where(d => d >= fromDay && !haveDays.Contains(d)).Take(Math.Max(0, _o.MaxBackfillDaysPerRun)).ToList();
+            var daysToRead = new List<DateTime> { today, today.AddDays(-1) }.Concat(missing).ToList();
+            var failedDays = 0;
+            foreach (var day in daysToRead)
+            {
+                try
+                {
+                    var dayTx = await _data.SearchTransactionsAsync(new TransactionQuery(From: _clock.LocalDateToUtc(day), To: day == today ? nowUtc : _clock.LocalDateToUtc(day.AddDays(1))), ct);
+                    txAll.AddRange(dayTx);
+                    await StoreDailyAsync(atms, dayTx, day, today, nowUtc, ct);   // stored per day: a later failure keeps what was read
+                    await StoreHourlyAsync(dayTx, day, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    failedDays++;
+                    warnings.Add($"Transactions of {day:yyyy-MM-dd} could not be read from KTC ({ex.Message}); that day is retried on the next run.");
+                    if (failedDays >= 2) { warnings.Add("KTC is slow or failing, so the remaining days were not tried."); break; }
+                }
+            }
+            var tx = (IReadOnlyList<TransactionDto>)txAll;
+            if (missing.Count > 0 && failedDays == 0) _log.LogInformation("Cash history backfill: {Days} older day(s) read this run", missing.Count);
 
             // ---- cash units now -> CashSnapshot (one row per ATM, unit and day; the latest run of the day wins) ----
             var gate = new SemaphoreSlim(Math.Clamp(_o.MaxParallel, 1, 10));
