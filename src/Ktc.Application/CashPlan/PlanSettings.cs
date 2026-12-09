@@ -50,6 +50,7 @@ public class ForecastingSettings
     public TripSettings Trips { get; set; } = new();
     public HealthWeights Health { get; set; } = new();
     public ExternalMlSettings ExternalMl { get; set; } = new();
+    public OrderSettings Orders { get; set; } = new();
 }
 
 public class DenominationRule
@@ -135,6 +136,20 @@ public class HealthWeights
     public double Anomalies { get; set; } = 0.15;
 }
 
+public class OrderSettings
+{
+    /// <summary>Creates a Draft order at each planning slot (needs Portal:EnableBackgroundJobs).</summary>
+    public bool EnableJob { get; set; } = true;
+    /// <summary>A slot is run only within this many minutes after its time, so a restart does not backfill old slots.</summary>
+    public int JobWindowMinutes { get; set; } = 30;
+    /// <summary>E-mail recipients of a new order; empty = the portal's default notification recipients.</summary>
+    public List<string> Recipients { get; set; } = new();
+    public bool EmailOnCreate { get; set; } = true;
+    /// <summary>An order made by a person must be approved by someone else.</summary>
+    public bool RequireFourEyes { get; set; } = true;
+    public int OverrideMaxDays { get; set; } = 14;
+}
+
 public class ExternalMlSettings
 {
     public bool Enabled { get; set; } = false;
@@ -166,8 +181,9 @@ public static class SettingsMerge
     {
         foreach (var (k, v) in src)
         {
-            if (v is JsonObject so && target[k] is JsonObject to) Merge(to, so);
-            else target[k] = v?.DeepClone();
+            var key = target.Select(x => x.Key).FirstOrDefault(x => string.Equals(x, k, StringComparison.OrdinalIgnoreCase)) ?? k;   // property names are case-insensitive
+            if (v is JsonObject so && target[key] is JsonObject to) Merge(to, so);
+            else target[key] = v?.DeepClone();
         }
     }
 

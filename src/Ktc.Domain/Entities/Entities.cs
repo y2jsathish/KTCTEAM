@@ -194,3 +194,65 @@ public class CashDailyUsage : Entity
     public decimal AmountChequeDeposited { get; set; }
     public bool Partial { get; set; }                // the day was not over when captured
 }
+
+// ---------- Cash planning: stored replenishment orders, manual overrides, admin settings ----------
+
+/// <summary>A recommended replenishment order. Draft until a second person approves it; dispatch to the CIT company is a separate step.</summary>
+public class CashPlanOrder : Entity
+{
+    public DateTime OrderDay { get; set; }           // portal-local date
+    public string Slot { get; set; } = "";           // "08:00" or "manual"
+    public string Status { get; set; } = "Draft";    // Draft | Approved | Dispatched | Acknowledged | Completed | Cancelled | Rejected
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public string CreatedBy { get; set; } = "system";
+    public string? ApprovedBy { get; set; }
+    public DateTime? ApprovedUtc { get; set; }
+    public string? DispatchReference { get; set; }   // CIT (Brinks CPC) reference
+    public string? Notes { get; set; }
+    public List<CashPlanOrderLine> Lines { get; set; } = new();
+}
+
+public class CashPlanOrderLine : Entity
+{
+    public int OrderId { get; set; }
+    public string AtmId { get; set; } = "";
+    public string AtmName { get; set; } = "";
+    public string Region { get; set; } = "";
+    public decimal CurrentPct { get; set; }
+    public decimal ForecastPct { get; set; }
+    public string Priority { get; set; } = "P4";
+    public string Risk { get; set; } = "Low";
+    public DateTime? ExpectedCashoutUtc { get; set; }
+    public DateTime VisitFromUtc { get; set; }
+    public DateTime VisitToUtc { get; set; }
+    public string LoadsJson { get; set; } = "[]";    // [{denomination, currentNotes, loadNotes}]
+    public int TotalNotes { get; set; }
+    public decimal TotalAmount { get; set; }
+    public double Confidence { get; set; }
+    public bool SameSiteAddOn { get; set; }
+    public bool ManualOverride { get; set; }
+    public int TripNo { get; set; }
+    public string Comments { get; set; } = "";
+}
+
+/// <summary>Manual change to the recommendation for one ATM (exclude, force, set load, set visit time, set priority). Reason is mandatory; it expires.</summary>
+public class CashPlanOverride : Entity
+{
+    public string AtmId { get; set; } = "";
+    public string Type { get; set; } = "";           // ForceInclude | Exclude | SetLoad | SetVisitTime | SetPriority
+    public string PayloadJson { get; set; } = "{}";  // SetLoad {"100":2000}; SetVisitTime {"visitUtc":"..."}; SetPriority {"priority":"P1"}
+    public string Reason { get; set; } = "";
+    public string CreatedBy { get; set; } = "";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime ValidUntilUtc { get; set; }
+    public bool Active { get; set; } = true;
+}
+
+/// <summary>Admin changes to the CashPlan settings (partial JSON merged over appsettings). One row, key "cashplan".</summary>
+public class CashPlanSetting : Entity
+{
+    public string Key { get; set; } = "cashplan";
+    public string Json { get; set; } = "{}";
+    public string UpdatedBy { get; set; } = "";
+    public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+}

@@ -8,12 +8,15 @@ namespace Ktc.Web.Controllers;
 /// <summary>Cash Forecasting menu (phase 1): cash position, run-out estimates, suggested replenishment and reconciliation. Results are estimates.</summary>
 public class CashController : Controller
 {
-    private readonly Ktc.Application.CashPlan.ICashPlanService _plan;
+    private readonly Ktc.Application.CashPlan.ICashPlanService _plan; private readonly Ktc.Application.CashPlan.ICashPlanOrderService _orders;
     private readonly ICashForecastService _cash; private readonly IAuditService _audit; private readonly ILogger<CashController> _log;
-    public CashController(ICashForecastService cash, Ktc.Application.CashPlan.ICashPlanService plan, IAuditService audit, ILogger<CashController> log) { _plan = plan; _cash = cash; _audit = audit; _log = log; }
+    public CashController(ICashForecastService cash, Ktc.Application.CashPlan.ICashPlanService plan, Ktc.Application.CashPlan.ICashPlanOrderService orders, IAuditService audit, ILogger<CashController> log) { _plan = plan; _orders = orders; _cash = cash; _audit = audit; _log = log; }
 
     [Audit("CashView", "Cash forecasting")]
     public IActionResult Index() => View();
+
+    [Audit("CashView", "Cash replenishment plan")]
+    public IActionResult Plan() => View();
 
     [Audit("CashView", "Cash forecast of one ATM")]
     public IActionResult Atm(string id) { ViewBag.AtmId = id; return View(); }
@@ -52,4 +55,49 @@ public class CashController : Controller
     /// <summary>Recommended replenishment plan (estimate, draft only): visits with load per denomination, priority P1-P4, visit window and trips.</summary>
     [HttpGet("/data/cash/plan")]
     public async Task<IActionResult> Plan(CancellationToken ct) => Ok(await _plan.GetPlanAsync(ct));
+
+    // ---- replenishment orders, overrides, settings ----
+    private string Actor => User.Identity?.Name ?? "user";
+    private async Task<IActionResult> Run(Func<Task<IActionResult>> f)
+    { try { return await f(); } catch (Ktc.Application.CashPlan.OrderRuleException e) { return BadRequest(new { error = e.Message }); } }
+
+    [HttpGet("/data/cash/orders")]
+    public async Task<IActionResult> Orders(string? status, int take = 50, CancellationToken ct = default) => Ok(await _orders.ListAsync(status, take, ct));
+
+    [HttpGet("/data/cash/orders/{id:int}")]
+    public async Task<IActionResult> Order(int id, CancellationToken ct = default) => await _orders.GetAsync(id, ct) is { } o ? Ok(o) : NotFound();
+
+    public record GenerateReq(string? Slot);
+    [HttpPost("/data/cash/orders/generate"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> Generate([FromBody] GenerateReq? r, CancellationToken ct) => Run(async () => Ok(await _orders.GenerateAsync(string.IsNullOrWhiteSpace(r?.Slot) ? "Manual" : r!.Slot!, Actor, ct)));
+
+    [HttpPost("/data/cash/orders/{id:int}/approve"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> Approve(int id, CancellationToken ct) => Run(async () => Ok(await _orders.ApproveAsync(id, Actor, User.IsInRole("Admin"), ct)));
+
+    [HttpPost("/data/cash/orders/{id:int}/dispatch"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> Dispatch(int id, CancellationToken ct) => Run(async () => { var r = await _orders.DispatchAsync(id, Actor, ct); return r.Accepted ? Ok(r) : BadRequest(new { error = r.Error }); });
+
+    public record StatusReq(string Status);
+    [HttpPost("/data/cash/orders/{id:int}/status"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> SetStatus(int id, [FromBody] StatusReq r, CancellationToken ct) => Run(async () => Ok(await _orders.SetStatusAsync(id, r.Status, Actor, ct)));
+
+    [HttpGet("/data/cash/orders/{id:int}/export")]
+    public Task<IActionResult> Export(int id, string format = "xlsx", CancellationToken ct = default) => Run(async () => { var f = await _orders.ExportAsync(id, format, ct); return File(f.Data, f.Mime, f.FileName); });
+
+    [HttpGet("/data/cash/overrides")]
+    public async Task<IActionResult> Overrides(CancellationToken ct) => Ok(await _orders.ListOverridesAsync(ct));
+
+    public record OverrideReq(string AtmId, string Type, string? PayloadJson, string Reason, int ValidHours);
+    [HttpPost("/data/cash/overrides"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> AddOverride([FromBody] OverrideReq r, CancellationToken ct) => Run(async () => Ok(await _orders.AddOverrideAsync(r.AtmId, r.Type, r.PayloadJson ?? "{}", r.Reason, r.ValidHours <= 0 ? 24 : r.ValidHours, Actor, ct)));
+
+    [HttpDelete("/data/cash/overrides/{id:int}"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> RevokeOverride(int id, CancellationToken ct) => Run(async () => { await _orders.RevokeOverrideAsync(id, Actor, ct); return Ok(); });
+
+    [HttpGet("/data/cash/plan-settings"), Authorize(Policy = Policies.Admin)]
+    public async Task<IActionResult> PlanSettings(CancellationToken ct) => Content(await _orders.GetSettingsJsonAsync(ct), "application/json");
+
+    public record SettingsReq(string Json);
+    [HttpPut("/data/cash/plan-settings"), Authorize(Policy = Policies.Admin)]
+    public Task<IActionResult> SavePlanSettings([FromBody] SettingsReq r, CancellationToken ct) => Run(async () => { await _orders.SaveSettingsAsync(r.Json, Actor, ct); return Ok(new { saved = true }); });
 }
