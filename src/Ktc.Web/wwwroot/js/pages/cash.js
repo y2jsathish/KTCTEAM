@@ -78,9 +78,26 @@
  $id('lowPct').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyPct($id('lowPct').value.trim());}};
  $id('lowReset').onclick=()=>applyPct('');
  $id('fClient').onchange=render;$id('fStatus').onchange=render;
+ // popup listing every machine as it is loaded (5 at a time), polled from /data/cash/recalculate/progress
+ function progressModal(){
+  let el=$id('loadModal');
+  if(!el){el=document.createElement('div');el.id='loadModal';el.className='modal fade';el.tabIndex=-1;
+   el.innerHTML='<div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h6 class="modal-title">Loading machines</h6><span class="ms-auto small text-muted" id="loadCount"></span></div><div class="modal-body"><div class="progress mb-2" style="height:8px"><div class="progress-bar" id="loadBar"></div></div><div id="loadList" class="small"></div></div><div class="modal-footer"><button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button></div></div></div>';
+   document.body.appendChild(el);}
+  return new bootstrap.Modal(el);
+ }
+ const ICON={Loading:'<span class="spinner-border spinner-border-sm text-primary"></span>',Loaded:'<i class="bi bi-check-circle-fill text-success"></i>',NoUnits:'<i class="bi bi-exclamation-triangle-fill text-warning"></i>',Failed:'<i class="bi bi-x-circle-fill text-danger"></i>'};
+ async function paintProgress(){
+  const p=await K.api('/data/cash/recalculate/progress');
+  $id('loadCount').textContent=`${p.done} of ${p.total} machines loaded`;
+  $id('loadBar').style.width=(p.total?p.done*100/p.total:0)+'%';
+  $id('loadList').innerHTML=p.items.filter(i=>i.state!=='Waiting').map(i=>`<div class="d-flex gap-2 py-1 border-bottom">${ICON[i.state]||''}<span>${K.esc(i.name||i.atmId)}</span><span class="ms-auto text-muted">${i.state==='Loaded'?(i.hasLoads?'cash and loads':'cash, loaded count estimated'):K.esc(i.note||i.state)}</span></div>`).join('');
+ }
  const rb=$id('recalc');if(rb)rb.onclick=async()=>{rb.disabled=true;rb.innerHTML='<span class="spinner-border spinner-border-sm"></span> Recalculating…';
-  try{show(await K.api('/data/cash/recalculate'+q(),{method:'POST'}));K.toast('Cash forecast recalculated','ok');}catch(e){K.toast(e.message,'error');}
-  finally{rb.disabled=false;rb.innerHTML='<i class="bi bi-arrow-clockwise"></i> Recalculate';}};
+  const m=progressModal();m.show();$id('loadCount').textContent='starting…';$id('loadList').innerHTML='';$id('loadBar').style.width='0';
+  const t=setInterval(()=>paintProgress().catch(()=>{}),700);
+  try{const r=await K.api('/data/cash/recalculate'+q(),{method:'POST'});await paintProgress();show(r);K.toast('Cash forecast recalculated','ok');}catch(e){K.toast(e.message,'error');}
+  finally{clearInterval(t);rb.disabled=false;rb.innerHTML='<i class="bi bi-arrow-clockwise"></i> Recalculate';}};
  document.addEventListener('ktc-theme',()=>data&&chart());
  load().catch(e=>{$id('gen').textContent='';K.toast(e.message,'error');});
 })();
