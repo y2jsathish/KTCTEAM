@@ -23,6 +23,7 @@ public class KtcDbContext : DbContext
     public DbSet<IncidentAction> IncidentActions => Set<IncidentAction>();
     public DbSet<CashSnapshot> CashSnapshots => Set<CashSnapshot>();
     public DbSet<CashDailyUsage> CashDailyUsages => Set<CashDailyUsage>();
+    public DbSet<KtcStoredResponse> KtcStoredResponses => Set<KtcStoredResponse>();
     public DbSet<CashHourlyUsage> CashHourlyUsages => Set<CashHourlyUsage>();
     public DbSet<CashPlanOrder> CashPlanOrders => Set<CashPlanOrder>();
     public DbSet<CashPlanOrderLine> CashPlanOrderLines => Set<CashPlanOrderLine>();
@@ -96,6 +97,11 @@ public class KtcDbContext : DbContext
             e.HasIndex(x => new { x.AtmId, x.Day }).IsUnique(); e.HasIndex(x => x.Day);
             e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Client).HasMaxLength(200);
             e.Property(x => x.AmountWithdrawn).HasPrecision(18, 2); e.Property(x => x.AmountDeposited).HasPrecision(18, 2); e.Property(x => x.AmountChequeDeposited).HasPrecision(18, 2);
+        });
+        b.Entity<KtcStoredResponse>(e =>
+        {
+            e.HasIndex(x => x.Key).IsUnique(); e.HasIndex(x => new { x.Partition, x.LastAccessUtc });
+            e.Property(x => x.Key).HasMaxLength(200); e.Property(x => x.Partition).HasMaxLength(200); e.Property(x => x.Op).HasMaxLength(60); e.Property(x => x.LastError).HasMaxLength(500);
         });
         b.Entity<CashHourlyUsage>(e =>
         {

@@ -48,7 +48,11 @@ public static class DependencyInjection
 
         s.AddSingleton<PortalClock>();
         s.AddSingleton<IExportService, ExportService>();
-        s.AddScoped<IKtcDataService, KtcDataService>();
+        s.Configure<KtcStoreOptions>(cfg.GetSection(KtcStoreOptions.Section));
+        s.AddSingleton<Ktc.Infrastructure.KtcApi.KtcStore>();
+        s.AddScoped<Ktc.Infrastructure.KtcApi.KtcDataService>();
+        s.AddScoped<IKtcDataService, Ktc.Infrastructure.KtcApi.StoredKtcDataService>();
+        s.AddHostedService<KtcStoreJob>();
         s.AddScoped<IKtcActionService, Ktc.Infrastructure.KtcApi.KtcActionService>();
         s.AddScoped<IRebootService, Ktc.Infrastructure.KtcApi.RebootService>();
         s.AddScoped<ITicketWriteService, Ktc.Infrastructure.KtcApi.TicketWriteService>();

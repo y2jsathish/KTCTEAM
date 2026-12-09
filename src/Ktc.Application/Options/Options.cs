@@ -369,3 +369,38 @@ public class DisputeWriteOptions
     public int MinReasonLength { get; set; } = 10;
     public int MaxReasonLength { get; set; } = 500;
 }
+
+
+/// <summary>
+/// Stored KTC answers. Pages read the stored copy (compressed in the database); a copy older than its freshness is refreshed, and while KTC
+/// is slow or down the last copy is still shown. Section "KtcStore". Nothing here changes what KTC data is read, only where it is read from.
+/// </summary>
+public class KtcStoreOptions
+{
+    public const string Section = "KtcStore";
+    public bool Enabled { get; set; } = true;
+    /// <summary>
+    /// false (default): each user's pages keep that user's own copy, read with their own KTC rights.
+    /// true: one copy read with the service account is shared by all users and refreshed in the background (needs Ktc:ServiceAccount);
+    /// every user then sees what the service account may see.
+    /// </summary>
+    public bool ShareAcrossUsers { get; set; }
+    /// <summary>A copy older than this is not shown any more when KTC cannot be reached.</summary>
+    public int MaxStaleHours { get; set; } = 24;
+    /// <summary>Seconds before a refresh of the same copy is tried again after a failure.</summary>
+    public int RetryAfterFailureSeconds { get; set; } = 30;
+    public int DefaultFreshSeconds { get; set; } = 120;
+    /// <summary>Freshness in seconds per call (Atms, Incidents, HistIncidents, Tickets, Ticket, TicketDetails, Tx, TxPast, Transaction, TxDetails, AtmGeneral, Replenishment, CashUnits, ReplLoads, EjCounters, SearchEj, Availability, Hardware, Counters).</summary>
+    public Dictionary<string, int> FreshSeconds { get; set; } = new()
+    {
+        ["Atms"] = 120, ["Incidents"] = 60, ["HistIncidents"] = 900, ["Tickets"] = 120, ["Ticket"] = 300, ["TicketDetails"] = 300,
+        ["Tx"] = 120, ["TxPast"] = 1800, ["Transaction"] = 3600, ["TxDetails"] = 600, ["AtmGeneral"] = 900, ["Replenishment"] = 600, ["CashUnits"] = 120,
+        ["ReplLoads"] = 3600, ["EjCounters"] = 900, ["SearchEj"] = 900, ["Availability"] = 900, ["Hardware"] = 120, ["Counters"] = 300
+    };
+    public bool EnableRefreshJob { get; set; } = true;
+    public int RefreshEverySeconds { get; set; } = 30;
+    /// <summary>Copies refreshed per cycle by the background job (one after the other, to keep the load on KTC steady).</summary>
+    public int MaxRefreshPerCycle { get; set; } = 8;
+    /// <summary>Copies nobody opened for this many days are deleted.</summary>
+    public int RetentionDays { get; set; } = 3;
+}

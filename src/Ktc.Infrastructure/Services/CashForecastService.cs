@@ -84,6 +84,7 @@ public class CashForecastService : ICashForecastService
     {
         {
             using var scope = Shared ? KtcTokenScope.ForceService() : null;
+            using var freshReads = KtcStoreBypass.Begin();   // a recalculation reads KTC now (and refreshes the stored copies)
             var nowUtc = DateTime.UtcNow; var nowLocal = _clock.ToLocal(nowUtc); var today = nowLocal.Date;
             var warnings = new List<string>();
             var atms = (await _dash.GetAtmsAsync(new AtmFilter(), ct)).ToList();
