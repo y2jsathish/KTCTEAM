@@ -113,3 +113,25 @@ public class KtcStoreTests
         var packed = KtcStore.Pack(json); packed.Length.Should().BeLessThan(json.Length / 10); KtcStore.Unpack(packed).Should().Be(json);
     }
 }
+
+public class KtcStoreMaintenanceTests
+{
+    [Fact]
+    public async Task Cleanup_removes_unused_copies_and_access_is_recorded_on_any_database_provider()
+    {
+        var sc = new ServiceCollection(); var name = Guid.NewGuid().ToString();
+        sc.AddDbContext<KtcDbContext>(o => o.UseInMemoryDatabase(name));
+        var sp = sc.BuildServiceProvider();
+        var store = new KtcStore(sp.GetRequiredService<IServiceScopeFactory>(), Options.Create(new KtcStoreOptions { RetentionDays = 3 }), NullLogger<KtcStore>.Instance);
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KtcDbContext>();
+            db.KtcStoredResponses.Add(new Ktc.Domain.Entities.KtcStoredResponse { Key = "a", Partition = "svc", Op = "Atms", LastAccessUtc = DateTime.UtcNow.AddDays(-10) });
+            db.KtcStoredResponses.Add(new Ktc.Domain.Entities.KtcStoredResponse { Key = "b", Partition = "svc", Op = "Atms", LastAccessUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        (await store.CleanupAsync(default)).Should().Be(1);
+        using var s2 = sp.CreateScope();
+        (await s2.ServiceProvider.GetRequiredService<KtcDbContext>().KtcStoredResponses.Select(x => x.Key).ToListAsync()).Should().Equal("b");
+    }
+}

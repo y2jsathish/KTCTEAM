@@ -157,7 +157,8 @@ public class KtcStore
     private async Task TouchAsync(KtcDbContext db, KtcStoredResponse row, DateTime now, CancellationToken ct)
     {
         if (now - row.LastAccessUtc < TimeSpan.FromMinutes(5)) return;
-        try { await db.KtcStoredResponses.Where(x => x.Id == row.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastAccessUtc, now), ct); } catch { /* not worth failing a read */ }
+        // plain load and save (bulk ExecuteUpdate is not available on every database provider)
+        try { var r = await db.KtcStoredResponses.FirstOrDefaultAsync(x => x.Id == row.Id, ct); if (r != null) { r.LastAccessUtc = now; await db.SaveChangesAsync(ct); } } catch { /* not worth failing a read */ }
     }
 
     private async Task MarkAttemptAsync(string key, string error)
@@ -166,7 +167,8 @@ public class KtcStore
         {
             using var sc = _sf.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<KtcDbContext>(); var now = DateTime.UtcNow;
             var e = error.Length > 480 ? error[..480] : error;
-            await db.KtcStoredResponses.Where(x => x.Key == key).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastAttemptUtc, now).SetProperty(x => x.LastError, e));
+            var r = await db.KtcStoredResponses.FirstOrDefaultAsync(x => x.Key == key);
+            if (r != null) { r.LastAttemptUtc = now; r.LastError = e; await db.SaveChangesAsync(); }
         }
         catch { }
     }
@@ -203,7 +205,10 @@ public class KtcStore
     {
         var cut = DateTime.UtcNow.AddDays(-Math.Max(1, _opt.Value.RetentionDays));
         using var sc = _sf.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<KtcDbContext>();
-        return await db.KtcStoredResponses.Where(x => x.LastAccessUtc < cut).ExecuteDeleteAsync(ct);
+        var old = await db.KtcStoredResponses.Where(x => x.LastAccessUtc < cut).Take(500).ToListAsync(ct);   // in batches; the job runs hourly
+        if (old.Count == 0) return 0;
+        db.KtcStoredResponses.RemoveRange(old); await db.SaveChangesAsync(ct);
+        return old.Count;
     }
 
     public async Task<object> StatusAsync(CancellationToken ct)
