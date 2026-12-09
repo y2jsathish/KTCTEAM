@@ -83,6 +83,18 @@ public class KtcStore
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _inflight = new();
     public KtcStore(IServiceScopeFactory sf, IOptions<KtcStoreOptions> opt, ILogger<KtcStore> log) { _sf = sf; _opt = opt; _log = log; }
 
+    private readonly object _coldLock = new(); private readonly Dictionary<string, Queue<DateTime>> _cold = new();
+    private bool TakeColdSlot(string op, int limit)
+    {
+        lock (_coldLock)
+        {
+            if (!_cold.TryGetValue(op, out var q)) _cold[op] = q = new();
+            var cut = DateTime.UtcNow.AddMinutes(-10); while (q.Count > 0 && q.Peek() < cut) q.Dequeue();
+            if (q.Count >= limit) return false;
+            q.Enqueue(DateTime.UtcNow); return true;
+        }
+    }
+
     public static string KeyOf(string partition, string op, string args) =>
         partition + "|" + op + "|" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(args)))[..32];
 
@@ -98,7 +110,8 @@ public class KtcStore
         {
             using var sc = _sf.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<KtcDbContext>();
             row = await db.KtcStoredResponses.AsNoTracking().FirstOrDefaultAsync(x => x.Key == key, ct);
-            if (row != null && !KtcStoreBypass.Active)
+            if (row == null && o.ColdReadsPerTenMinutes.TryGetValue(op, out var limit) && !TakeColdSlot(op, limit)) return default;   // not read yet; a later run reads it
+            if (row != null && (!KtcStoreBypass.Active || o.IgnoreBypass.Contains(op)))
             {
                 var age = now - row.FetchedUtc;
                 if (age <= TimeSpan.FromSeconds(freshSeconds)) { await TouchAsync(db, row, now, ct); return Read<T>(row); }
