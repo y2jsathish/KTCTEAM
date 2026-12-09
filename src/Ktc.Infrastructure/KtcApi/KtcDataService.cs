@@ -197,8 +197,30 @@ public class KtcDataService : IKtcDataService
             return 2;
         });
 
-    private Task<T> Cached<T>(string key, TimeSpan ttl, Func<Task<T>> factory) =>
-        _cache.GetOrCreateAsync($"{Scope}|{key}", e => { e.AbsoluteExpirationRelativeToNow = ttl; return factory(); })!;
+    /// <summary>
+    /// Cached and single flight: callers that ask for the same key while it is being fetched share one KTC request (IMemoryCache.GetOrCreateAsync alone
+    /// would run the factory once per caller). A failed fetch is not kept; an answer that <paramref name="isFailure"/> calls empty is kept only for
+    /// <paramref name="failTtl"/> (default 3 minutes), so a KTC outage does not leave names missing for the whole TTL.
+    /// </summary>
+    private Task<T> Cached<T>(string key, TimeSpan ttl, Func<Task<T>> factory, Func<T, bool>? isFailure = null, TimeSpan? failTtl = null)
+    {
+        var k = $"{Scope}|{key}";
+        var lazy = _cache.GetOrCreate(k, e =>
+        {
+            e.AbsoluteExpirationRelativeToNow = ttl;
+            return new Lazy<Task<T>>(async () =>
+            {
+                try
+                {
+                    var res = await factory();
+                    if (isFailure?.Invoke(res) == true) _cache.Set(k, new Lazy<Task<T>>(() => Task.FromResult(res)), failTtl ?? TimeSpan.FromMinutes(3));
+                    return res;
+                }
+                catch { _cache.Remove(k); throw; }
+            }, LazyThreadSafetyMode.ExecutionAndPublication);
+        })!;
+        return lazy.Value;
+    }
 
     // ---------------- reference data ----------------
     private async Task<Dictionary<string, ClientRec>> LookupAsync(Warn w, CancellationToken ct)
@@ -1180,7 +1202,7 @@ public class KtcDataService : IKtcDataService
             foreach (var url in new[] { "api/v1/ComponentList", "api/v1/ComponentList?name=%25" })
                 if (NameMap(await Quiet(url, ct), CompIdFields) is { Count: > 0 } m) { _log.LogInformation("KTC component names from {Route}: {Count}", url, m.Count); return m; }
             return new Dictionary<string, string>();
-        });
+        }, m => m.Count == 0);
         var res = new Dictionary<string, string>(all);
         var found = await Task.WhenAll(cids.Where(c => !all.ContainsKey(c)).Select(c => Cached($"hw-component-{c}", TimeSpan.FromMinutes(30), async () =>
             (Id: c, Name: NameMap(await Quiet($"api/v1/ComponentList/{c}", ct), CompIdFields, c).GetValueOrDefault(c) ?? ""))));
@@ -1196,7 +1218,7 @@ public class KtcDataService : IKtcDataService
             foreach (var url in new[] { "api/v1/PropertyList", "api/v1/PropertyList?name=%25" })
                 if (ParseProps(await Quiet(url, ct), "") is { Count: > 0 } m) { _log.LogInformation("KTC property names from {Route}: {Count}", url, m.Count); return m; }
             return new Dictionary<string, PropInfo>();
-        });
+        }, m => m.Count == 0);
         var res = new Dictionary<string, PropInfo>(all);
         if (pids.All(res.ContainsKey)) return res;
         // The properties each component uses, then each property that is still missing on its own.
@@ -1238,7 +1260,7 @@ public class KtcDataService : IKtcDataService
             var m = ValueMap(json, "");
             if (m.Count > 0) _log.LogInformation("KTC value names from api/v1/ValueList: {Count}", m.Count);
             return m;
-        });
+        }, m => m.Count == 0);
         var res = new Dictionary<string, string>(all);
         var found = await Task.WhenAll(vids.Where(v => !all.ContainsKey(v)).Select(v => Cached($"hw-value-{v}", TimeSpan.FromMinutes(30), async () =>
             (Id: v, Name: ValueMap(await Quiet($"api/v1/ValueList/{v}", ct), v).GetValueOrDefault(v) ?? ""))));
