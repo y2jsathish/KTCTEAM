@@ -228,6 +228,9 @@ public class CashPlanOrderLine : Entity
     public string AtmId { get; set; } = "";
     public string AtmName { get; set; } = "";
     public string Region { get; set; } = "";
+    public string City { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string Branch { get; set; } = "";
     public decimal CurrentPct { get; set; }
     public decimal ForecastPct { get; set; }
     public string Priority { get; set; } = "P4";

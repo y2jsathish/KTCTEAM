@@ -75,7 +75,8 @@ public class CashPlanService : ICashPlanService
         var names = estate.Atms.ToDictionary(x => x.AtmId, x => x.AtmName);
         var visits = fleet.Visits.Select(p => new CashPlanVisit(p.AtmId, names.GetValueOrDefault(p.AtmId, p.AtmId), p.Region, p.CurrentPct, p.ForecastPct, (p.Priority ?? Priority.P4).ToString(), p.Risk.ToString(),
             p.ExpectedCashoutUtc, p.VisitStartUtc ?? nowUtc, p.VisitEndUtc ?? nowUtc.AddHours(2), p.Denoms.Select(d => new CashPlanLoad(d.Denomination, d.CurrentNotes, d.LoadNotes)).ToList(),
-            p.LoadNotesTotal, p.LoadAmount, p.Confidence, p.IsSameSiteAddOn, p.Comments, p.IsManualOverride, 0)).ToList();
+            p.LoadNotesTotal, p.LoadAmount, p.Confidence, p.IsSameSiteAddOn, p.Comments, p.IsManualOverride, 0,
+            meta.TryGetValue(p.AtmId, out var am) ? am.Location : "", meta.TryGetValue(p.AtmId, out var am2) ? am2.City : "", meta.TryGetValue(p.AtmId, out var am3) ? am3.Branch : "")).ToList();
         var trips = fleet.Trips.Select(t => new CashPlanTrip(t.Region, t.Date, t.DistinctSites, t.TotalCash, t.Km, t.Cost, t.Stops.Select(s => s.AtmId).ToList())).ToList();
         visits = visits.Select(v => v with { TripNo = trips.FindIndex(t => t.AtmIds.Contains(v.AtmId)) + 1 }).ToList();
         return new CashPlanResult(nowUtc, inputs.Count, noHistory, visits, trips, warnings);
