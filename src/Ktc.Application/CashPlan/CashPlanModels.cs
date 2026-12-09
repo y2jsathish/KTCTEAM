@@ -3,7 +3,7 @@ namespace Ktc.Application.CashPlan;
 public record CashPlanLoad(decimal Denomination, long CurrentNotes, int LoadNotes);
 public record CashPlanVisit(string AtmId, string AtmName, string Region, decimal CurrentPct, decimal ForecastPct, string Priority, string Risk,
     DateTime? ExpectedCashoutUtc, DateTime VisitFromUtc, DateTime VisitToUtc, IReadOnlyList<CashPlanLoad> Loads, int TotalNotes, decimal TotalAmount,
-    double Confidence, bool SameSiteAddOn, IReadOnlyList<string> Comments, bool Manual = false, int TripNo = 0);
+    double Confidence, bool SameSiteAddOn, IReadOnlyList<string> Comments, bool Manual = false, int TripNo = 0, string Location = "", string City = "", string Branch = "");
 public record CashPlanTrip(string Region, DateOnly Date, int Stops, decimal TotalCash, double Km, decimal Cost, IReadOnlyList<string> AtmIds);
 /// <summary>Recommended replenishment orders (estimate). Draft only: nothing is dispatched. Basis explains where the numbers come from.</summary>
 public record CashPlanResult(DateTime GeneratedUtc, int AtmsConsidered, int AtmsWithoutHistory, IReadOnlyList<CashPlanVisit> Visits, IReadOnlyList<CashPlanTrip> Trips, IReadOnlyList<string> Warnings);
@@ -13,7 +13,7 @@ public interface ICashPlanService
     Task<CashPlanResult> GetPlanAsync(CancellationToken ct = default);
 }
 
-public record CashPlanOrderLineDto(int Id, string AtmId, string AtmName, string Region, decimal CurrentPct, decimal ForecastPct, string Priority, string Risk, DateTime? ExpectedCashoutUtc,
+public record CashPlanOrderLineDto(int Id, string AtmId, string AtmName, string Region, string City, string Location, string Branch, decimal CurrentPct, decimal ForecastPct, string Priority, string Risk, DateTime? ExpectedCashoutUtc,
     DateTime VisitFromUtc, DateTime VisitToUtc, IReadOnlyList<CashPlanLoad> Loads, int TotalNotes, decimal TotalAmount, double Confidence, bool SameSiteAddOn, bool ManualOverride, int TripNo, string Comments);
 public record CashPlanOrderDto(int Id, DateTime OrderDay, string Slot, string Status, DateTime CreatedUtc, string CreatedBy, string? ApprovedBy, DateTime? ApprovedUtc, string? DispatchReference,
     int Lines, decimal TotalAmount, IReadOnlyList<CashPlanOrderLineDto>? Detail = null);

@@ -112,7 +112,7 @@ public class KtcDbContext : DbContext
         b.Entity<CashPlanOrderLine>(e =>
         {
             e.HasIndex(x => x.AtmId); e.HasIndex(x => x.OrderId);
-            e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Region).HasMaxLength(200);
+            e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Region).HasMaxLength(200); e.Property(x => x.City).HasMaxLength(200); e.Property(x => x.Location).HasMaxLength(400); e.Property(x => x.Branch).HasMaxLength(200);
             e.Property(x => x.Priority).HasMaxLength(4); e.Property(x => x.Risk).HasMaxLength(20); e.Property(x => x.Comments).HasMaxLength(2000);
             e.Property(x => x.CurrentPct).HasPrecision(6, 2); e.Property(x => x.ForecastPct).HasPrecision(6, 2); e.Property(x => x.TotalAmount).HasPrecision(18, 2);
         });

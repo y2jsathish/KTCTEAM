@@ -58,7 +58,7 @@ public class CashPlanOrderService : ICashPlanOrderService
             var order = new CashPlanOrder { OrderDay = _clock.ToLocal(DateTime.UtcNow).Date, Slot = slot, CreatedBy = actor, CreatedUtc = DateTime.UtcNow, Status = "Draft" };
             foreach (var v in chosen) order.Lines.Add(new CashPlanOrderLine
             {
-                AtmId = v.AtmId, AtmName = v.AtmName, Region = v.Region, CurrentPct = v.CurrentPct, ForecastPct = v.ForecastPct, Priority = v.Priority, Risk = v.Risk,
+                AtmId = v.AtmId, AtmName = v.AtmName, Region = v.Region, City = v.City, Location = v.Location, Branch = v.Branch, CurrentPct = v.CurrentPct, ForecastPct = v.ForecastPct, Priority = v.Priority, Risk = v.Risk,
                 ExpectedCashoutUtc = v.ExpectedCashoutUtc, VisitFromUtc = v.VisitFromUtc, VisitToUtc = v.VisitToUtc, LoadsJson = JsonSerializer.Serialize(v.Loads, Json),
                 TotalNotes = v.TotalNotes, TotalAmount = v.TotalAmount, Confidence = v.Confidence, SameSiteAddOn = v.SameSiteAddOn, ManualOverride = v.Manual, TripNo = v.TripNo,
                 Comments = string.Join(" ", v.Comments).Length > 2000 ? string.Join(" ", v.Comments)[..2000] : string.Join(" ", v.Comments)
@@ -78,8 +78,8 @@ public class CashPlanOrderService : ICashPlanOrderService
         {
             var (xlsx, name, mime) = BuildExcel(ToDto(o, true)!);
             var body = $"<h3>Replenishment order {o.Id}: {o.OrderDay:yyyy-MM-dd} {WebUtility.HtmlEncode(o.Slot)}</h3><p>{o.Lines.Count} ATMs, AED {o.Lines.Sum(l => l.TotalAmount):N0}. Status: {o.Status}. This is a recommendation and needs approval before dispatch.</p>"
-                + "<table border='1' cellpadding='4'><tr><th>ATM</th><th>Priority</th><th>Cash %</th><th>Forecast %</th><th>Load (AED)</th><th>Visit from</th></tr>"
-                + string.Concat(o.Lines.OrderBy(l => l.Priority).Take(60).Select(l => $"<tr><td>{WebUtility.HtmlEncode(l.AtmName)}</td><td>{l.Priority}</td><td>{l.CurrentPct:0}</td><td>{l.ForecastPct:0}</td><td>{l.TotalAmount:N0}</td><td>{_clock.ToLocal(l.VisitFromUtc):dd MMM HH:mm}</td></tr>"))
+                + "<table border='1' cellpadding='4'><tr><th>ATM</th><th>Region</th><th>Location</th><th>Priority</th><th>Cash %</th><th>Forecast %</th><th>Load (AED)</th><th>Visit from</th></tr>"
+                + string.Concat(o.Lines.OrderBy(l => l.Priority).Take(60).Select(l => $"<tr><td>{WebUtility.HtmlEncode(l.AtmName)}</td><td>{WebUtility.HtmlEncode(l.Region)}</td><td>{WebUtility.HtmlEncode(l.Location)}</td><td>{l.Priority}</td><td>{l.CurrentPct:0}</td><td>{l.ForecastPct:0}</td><td>{l.TotalAmount:N0}</td><td>{_clock.ToLocal(l.VisitFromUtc):dd MMM HH:mm}</td></tr>"))
                 + "</table>";
             await _mail.SendEmailAsync(s.Orders.Recipients.Count > 0 ? s.Orders.Recipients : Array.Empty<string>(), $"ATM replenishment order {o.Id} ({o.Slot})", body, (name, xlsx, mime), ct);
         }
@@ -102,7 +102,7 @@ public class CashPlanOrderService : ICashPlanOrderService
     }
 
     private static CashPlanOrderDto? ToDto(CashPlanOrder o, bool detail) => new(o.Id, o.OrderDay, o.Slot, o.Status, o.CreatedUtc, o.CreatedBy, o.ApprovedBy, o.ApprovedUtc, o.DispatchReference, o.Lines.Count, o.Lines.Sum(l => l.TotalAmount),
-        detail ? o.Lines.OrderBy(l => l.Priority).ThenBy(l => l.VisitFromUtc).Select(l => new CashPlanOrderLineDto(l.Id, l.AtmId, l.AtmName, l.Region, l.CurrentPct, l.ForecastPct, l.Priority, l.Risk, l.ExpectedCashoutUtc, l.VisitFromUtc, l.VisitToUtc,
+        detail ? o.Lines.OrderBy(l => l.Priority).ThenBy(l => l.VisitFromUtc).Select(l => new CashPlanOrderLineDto(l.Id, l.AtmId, l.AtmName, l.Region, l.City, l.Location, l.Branch, l.CurrentPct, l.ForecastPct, l.Priority, l.Risk, l.ExpectedCashoutUtc, l.VisitFromUtc, l.VisitToUtc,
             JsonSerializer.Deserialize<List<CashPlanLoad>>(l.LoadsJson, Json) ?? new(), l.TotalNotes, l.TotalAmount, l.Confidence, l.SameSiteAddOn, l.ManualOverride, l.TripNo, l.Comments)).ToList() : null);
 
     // ---------- workflow ----------
@@ -150,11 +150,11 @@ public class CashPlanOrderService : ICashPlanOrderService
         return format.ToLowerInvariant() switch { "xlsx" => BuildExcel(dto), "pdf" => BuildPdf(dto), _ => throw new OrderRuleException("Format must be xlsx or pdf.") };
     }
 
-    private static readonly string[] Heads = { "ATM ID", "ATM", "Region", "Current %", "Forecast %", "AED100 now", "AED100 load", "AED500 now", "AED500 load", "AED1000 now", "AED1000 load", "Notes", "Amount (AED)", "Visit from (UTC)", "Visit to (UTC)", "Priority", "Trip", "Comments" };
+    private static readonly string[] Heads = { "ATM ID", "ATM", "Region", "City", "Location", "Branch", "Current %", "Forecast %", "AED100 now", "AED100 load", "AED500 now", "AED500 load", "AED1000 now", "AED1000 load", "Notes", "Amount (AED)", "Visit from (UTC)", "Visit to (UTC)", "Priority", "Trip", "Comments" };
     private static IEnumerable<object[]> Rows(CashPlanOrderDto o) => (o.Detail ?? new List<CashPlanOrderLineDto>()).Select(l =>
     {
         long Now(int d) => l.Loads.FirstOrDefault(x => x.Denomination == d)?.CurrentNotes ?? 0; int Ld(int d) => l.Loads.FirstOrDefault(x => x.Denomination == d)?.LoadNotes ?? 0;
-        return new object[] { l.AtmId, l.AtmName, l.Region, l.CurrentPct, l.ForecastPct, Now(100), Ld(100), Now(500), Ld(500), Now(1000), Ld(1000), l.TotalNotes, l.TotalAmount, l.VisitFromUtc.ToString("yyyy-MM-dd HH:mm"), l.VisitToUtc.ToString("yyyy-MM-dd HH:mm"), l.Priority, l.TripNo, l.Comments };
+        return new object[] { l.AtmId, l.AtmName, l.Region, l.City, l.Location, l.Branch, l.CurrentPct, l.ForecastPct, Now(100), Ld(100), Now(500), Ld(500), Now(1000), Ld(1000), l.TotalNotes, l.TotalAmount, l.VisitFromUtc.ToString("yyyy-MM-dd HH:mm"), l.VisitToUtc.ToString("yyyy-MM-dd HH:mm"), l.Priority, l.TripNo, l.Comments };
     });
 
     private static (byte[], string, string) BuildExcel(CashPlanOrderDto o)
@@ -163,7 +163,7 @@ public class CashPlanOrderService : ICashPlanOrderService
         ws.Cell(1, 1).Value = $"Replenishment order {o.Id}: {o.OrderDay:yyyy-MM-dd} {o.Slot} ({o.Status})"; ws.Cell(1, 1).Style.Font.Bold = true;
         for (int c = 0; c < Heads.Length; c++) { var cell = ws.Cell(3, c + 1); cell.Value = Heads[c]; cell.Style.Font.Bold = true; cell.Style.Fill.BackgroundColor = XLColor.LightGray; }
         int r = 4; foreach (var row in Rows(o)) { for (int c = 0; c < row.Length; c++) ws.Cell(r, c + 1).Value = XLCellValue.FromObject(row[c]); r++; }
-        ws.Cell(r + 1, 11).Value = "TOTAL"; ws.Cell(r + 1, 12).Value = (o.Detail ?? new List<CashPlanOrderLineDto>()).Sum(l => l.TotalNotes); ws.Cell(r + 1, 13).Value = o.TotalAmount;
+        ws.Cell(r + 1, 14).Value = "TOTAL"; ws.Cell(r + 1, 15).Value = (o.Detail ?? new List<CashPlanOrderLineDto>()).Sum(l => l.TotalNotes); ws.Cell(r + 1, 16).Value = o.TotalAmount;
         ws.Columns().AdjustToContents(); ws.SheetView.FreezeRows(3);
         using var ms = new MemoryStream(); wb.SaveAs(ms);
         return (ms.ToArray(), $"order-{o.Id}-{o.OrderDay:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -172,7 +172,7 @@ public class CashPlanOrderService : ICashPlanOrderService
     private static (byte[], string, string) BuildPdf(CashPlanOrderDto o)
     {
         QuestPDF.Settings.License = LicenseType.Community;
-        var rows = Rows(o).ToList(); int[] idx = { 0, 1, 3, 4, 6, 8, 10, 12, 13, 15, 16 };
+        var rows = Rows(o).ToList(); int[] idx = { 1, 2, 4, 6, 7, 9, 11, 13, 15, 16, 18, 19 };
         var bytes = Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.A4.Landscape()); p.Margin(20); p.DefaultTextStyle(t => t.FontSize(8));
