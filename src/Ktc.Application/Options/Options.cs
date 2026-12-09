@@ -397,6 +397,14 @@ public class KtcStoreOptions
         ["Tx"] = 120, ["TxPast"] = 1800, ["Transaction"] = 3600, ["TxDetails"] = 600, ["AtmGeneral"] = 900, ["Replenishment"] = 600, ["CashUnits"] = 120,
         ["ReplLoads"] = 3600, ["EjCounters"] = 900, ["SearchEj"] = 900, ["Availability"] = 900, ["Hardware"] = 120, ["Counters"] = 300
     };
+    /// <summary>
+    /// Transactions of today ("up to now") are refreshed by asking KTC only for what is new since the last read (a few hundred rows instead of a whole day,
+    /// 60,000 or more) and merging it into the stored copy. The whole day is re-read every FullRefreshMinutes to pick up later changes to older rows.
+    /// </summary>
+    public bool IncrementalTransactions { get; set; } = true;
+    public int FullRefreshMinutes { get; set; } = 30;
+    /// <summary>The new part is read from this many minutes before the last read, so rows that reached KTC late are not missed.</summary>
+    public int OverlapMinutes { get; set; } = 3;
     public bool EnableRefreshJob { get; set; } = true;
     public int RefreshEverySeconds { get; set; } = 30;
     /// <summary>Copies refreshed per cycle by the background job (one after the other, to keep the load on KTC steady).</summary>
