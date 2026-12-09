@@ -121,3 +121,55 @@ public class CashSnapshotJob : BackgroundService
         } while (await timer.WaitForNextTickAsync(stop));
     }
 }
+
+/// <summary>
+/// Planning slots (default 08:00, 12:00, 16:00, 20:00 portal time): creates a Draft replenishment order at each slot, once per slot and day,
+/// only within CashPlan:Orders:JobWindowMinutes after the slot. Orders still need approval; nothing is dispatched.
+/// </summary>
+public class CashPlanJob : BackgroundService
+{
+    private readonly IServiceScopeFactory _sf; private readonly PortalOptions _portal; private readonly KtcOptions _ktc; private readonly Services.PortalClock _clock; private readonly ILogger<CashPlanJob> _log;
+    public CashPlanJob(IServiceScopeFactory sf, IOptions<PortalOptions> p, IOptions<KtcOptions> k, Services.PortalClock clock, ILogger<CashPlanJob> log) { _sf = sf; _portal = p.Value; _ktc = k.Value; _clock = clock; _log = log; }
+
+    /// <summary>The slot that is due now: the latest slot time that has passed within the window and has no order yet today.</summary>
+    public static string? DueSlot(IEnumerable<string> slots, DateTime nowLocal, int windowMinutes, ISet<string> doneToday)
+    {
+        foreach (var slot in slots.Where(x => TimeOnly.TryParse(x, out _)).OrderByDescending(x => TimeOnly.Parse(x)))
+        {
+            var at = nowLocal.Date + TimeOnly.Parse(slot).ToTimeSpan();
+            if (nowLocal >= at && nowLocal < at.AddMinutes(Math.Max(1, windowMinutes)) && !doneToday.Contains(slot)) return slot;
+        }
+        return null;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        if (!_portal.EnableBackgroundJobs) return;
+        if (!_ktc.UseMock && !_ktc.ServiceAccount.Configured) { _log.LogWarning("Ktc:ServiceAccount not configured - scheduled replenishment orders are disabled."); return; }
+        await Task.Delay(TimeSpan.FromSeconds(90), stop);
+        var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                using var scope = _sf.CreateScope(); var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+                var s = await Services.CashPlanSettingsStore.ResolveAsync(uow, scope.ServiceProvider.GetRequiredService<IOptions<Ktc.Application.CashPlan.ForecastingSettings>>().Value, stop);
+                if (!s.Orders.EnableJob) continue;
+                var nowLocal = _clock.ToLocal(DateTime.UtcNow);
+                var done = (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                    uow.Repo<Ktc.Domain.Entities.CashPlanOrder>().Query().Where(o => o.OrderDay == nowLocal.Date).Select(o => o.Slot), stop)).ToHashSet();
+                var due = DueSlot(s.PlanningSlotsLocal, nowLocal, s.Orders.JobWindowMinutes, done);
+                if (due == null) continue;
+                var res = await scope.ServiceProvider.GetRequiredService<Ktc.Application.CashPlan.ICashPlanOrderService>().GenerateAsync(due, "system", stop);
+                if (res.Order == null)   // nothing to order: record the slot as done so it is not retried every minute
+                {
+                    await uow.Repo<Ktc.Domain.Entities.CashPlanOrder>().AddAsync(new Ktc.Domain.Entities.CashPlanOrder { OrderDay = nowLocal.Date, Slot = due, Status = "Cancelled", Notes = res.Message }, stop);
+                    await uow.SaveChangesAsync(stop);
+                }
+                _log.LogInformation("Cash plan slot {Slot}: {Message}", due, res.Message);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log.LogError(ex, "Cash plan slot failed"); }
+        } while (await timer.WaitForNextTickAsync(stop));
+    }
+}

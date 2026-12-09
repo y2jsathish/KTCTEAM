@@ -59,6 +59,13 @@ public static class DependencyInjection
         s.AddScoped<ICashForecastService, CashForecastService>();
         s.Configure<Ktc.Application.CashPlan.ForecastingSettings>(cfg.GetSection("CashPlan"));
         s.AddScoped<Ktc.Application.CashPlan.ICashPlanService, CashPlanService>();
+        s.AddScoped<Ktc.Application.CashPlan.ICashPlanOrderService, CashPlanOrderService>();
+        s.Configure<BrinksOptions>(cfg.GetSection(BrinksOptions.Section));
+        var brinksMode = cfg.GetSection(BrinksOptions.Section)["Mode"] ?? "Off";
+        if (brinksMode.Equals("Mock", StringComparison.OrdinalIgnoreCase)) s.AddSingleton<Ktc.Application.CashPlan.IDispatchGateway, MockDispatchGateway>();
+        else if (brinksMode.Equals("Http", StringComparison.OrdinalIgnoreCase)) s.AddHttpClient<Ktc.Application.CashPlan.IDispatchGateway, BrinksHttpGateway>((sp, c) => c.BaseAddress = new Uri(cfg.GetSection(BrinksOptions.Section)["BaseUrl"]!));
+        else s.AddSingleton<Ktc.Application.CashPlan.IDispatchGateway, OffDispatchGateway>();
+        s.AddHostedService<CashPlanJob>();
         s.AddScoped<IAlertEngine, AlertEngine>();
         s.AddScoped<INotificationSender, NotificationSender>();
         s.AddScoped<IReportService, ReportService>();

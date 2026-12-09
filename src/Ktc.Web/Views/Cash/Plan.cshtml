@@ -1,0 +1,20 @@
+@{ ViewData["Title"] = "Replenishment Plan"; bool isOp = User.IsInRole("Admin") || User.IsInRole("Operator"); bool isAdmin = User.IsInRole("Admin"); }
+<div class="page-h"><h4>Replenishment Plan</h4><span class="sbadge warn" title="Recommendations only. Orders need approval before dispatch">Recommendations</span><span class="sub" id="gen">loading…</span>
+  <span class="ms-auto"></span><a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a>
+  @if (isOp) { <button class="btn btn-sm btn-primary" id="genOrder"><i class="bi bi-file-earmark-plus"></i> Create order from plan</button> }
+</div>
+<div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> The plan is computed from KTC cash data and forecasts (estimates). A visit is recommended when cash is projected to fall to the configured level within the cover period. Nothing is sent to the cash-in-transit company until an order is <b>approved</b> (by a second person) and <b>dispatched</b>.</div>
+<div id="warnings"></div>
+<div class="kpis" id="kpis"></div>
+<div class="cardx"><h6>Recommended visits</h6><div class="table-responsive"><table id="visits" class="table table-sm w-100"><thead><tr><th>Priority</th><th>ATM</th><th>Region</th><th class="text-end">Cash now %</th><th class="text-end">Forecast %</th><th>Expected cash-out</th><th>Visit window</th><th>Load per denomination</th><th class="text-end">Amount (AED)</th><th>Confidence</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table></div></div>
+<div class="grid2">
+  <div class="cardx"><h6>Trips</h6><div id="trips" class="small"></div></div>
+  <div class="cardx"><h6>Manual overrides</h6><div id="ovr" class="small mb-2"></div>
+  @if (isOp) { <div class="row g-1 small"><div class="col-4"><input id="oAtm" class="form-control form-control-sm" placeholder="ATM id"></div><div class="col-4"><select id="oType" class="form-select form-select-sm"><option value="SetLoad">Set load</option><option value="SetVisitTime">Set visit time</option><option value="SetPriority">Set priority</option><option value="Exclude">Exclude from plan</option></select></div><div class="col-4"><input id="oHours" type="number" min="1" class="form-control form-control-sm" value="24" title="Valid for (hours)"></div>
+    <div class="col-12"><input id="oPayload" class="form-control form-control-sm" placeholder='Payload e.g. {"100":2000,"500":1000}  |  {"visitUtc":"2026-12-10T06:00:00Z"}  |  {"priority":"P1"}'></div><div class="col-9"><input id="oReason" class="form-control form-control-sm" placeholder="Reason (required)"></div><div class="col-3"><button id="oAdd" class="btn btn-sm btn-outline-primary w-100">Add</button></div></div> }</div>
+</div>
+<div class="cardx"><h6>Orders <select id="oStatus" class="form-select form-select-sm d-inline-block w-auto ms-2"><option value="">All</option><option>Draft</option><option>Approved</option><option>Dispatched</option><option>Acknowledged</option><option>Completed</option><option>Rejected</option><option>Cancelled</option></select></h6>
+  <div class="table-responsive"><table id="orders" class="table table-sm w-100"><thead><tr><th>#</th><th>Day</th><th>Slot</th><th>Status</th><th class="text-end">ATMs</th><th class="text-end">AED</th><th>Created by</th><th>Approved by</th><th>Reference</th><th></th></tr></thead><tbody></tbody></table></div></div>
+@if (isAdmin) { <div class="cardx"><h6>Planning rules (admin)</h6><div class="small text-muted mb-1">All thresholds, denominations, priorities, slots and order options. Changes apply to the next plan and are audited.</div>
+  <textarea id="setJson" class="form-control font-monospace" rows="14" spellcheck="false"></textarea><div class="mt-2"><button id="setSave" class="btn btn-sm btn-primary">Save settings</button> <span id="setMsg" class="small ms-2"></span></div></div> }
+@section Scripts { <script>window.CASHPLAN={op:@(isOp ? "true" : "false"),admin:@(isAdmin ? "true" : "false")};</script><script src="~/js/pages/cashplan.js" asp-append-version="true"></script> }

@@ -23,6 +23,10 @@ public class KtcDbContext : DbContext
     public DbSet<IncidentAction> IncidentActions => Set<IncidentAction>();
     public DbSet<CashSnapshot> CashSnapshots => Set<CashSnapshot>();
     public DbSet<CashDailyUsage> CashDailyUsages => Set<CashDailyUsage>();
+    public DbSet<CashPlanOrder> CashPlanOrders => Set<CashPlanOrder>();
+    public DbSet<CashPlanOrderLine> CashPlanOrderLines => Set<CashPlanOrderLine>();
+    public DbSet<CashPlanOverride> CashPlanOverrides => Set<CashPlanOverride>();
+    public DbSet<CashPlanSetting> CashPlanSettings => Set<CashPlanSetting>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -92,5 +96,25 @@ public class KtcDbContext : DbContext
             e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Client).HasMaxLength(200);
             e.Property(x => x.AmountWithdrawn).HasPrecision(18, 2); e.Property(x => x.AmountDeposited).HasPrecision(18, 2); e.Property(x => x.AmountChequeDeposited).HasPrecision(18, 2);
         });
+        b.Entity<CashPlanOrder>(e =>
+        {
+            e.HasIndex(x => new { x.OrderDay, x.Slot }); e.HasIndex(x => x.Status);
+            e.Property(x => x.Slot).HasMaxLength(20); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.CreatedBy).HasMaxLength(200);
+            e.Property(x => x.ApprovedBy).HasMaxLength(200); e.Property(x => x.DispatchReference).HasMaxLength(100); e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<CashPlanOrderLine>(e =>
+        {
+            e.HasIndex(x => x.AtmId); e.HasIndex(x => x.OrderId);
+            e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Region).HasMaxLength(200);
+            e.Property(x => x.Priority).HasMaxLength(4); e.Property(x => x.Risk).HasMaxLength(20); e.Property(x => x.Comments).HasMaxLength(2000);
+            e.Property(x => x.CurrentPct).HasPrecision(6, 2); e.Property(x => x.ForecastPct).HasPrecision(6, 2); e.Property(x => x.TotalAmount).HasPrecision(18, 2);
+        });
+        b.Entity<CashPlanOverride>(e =>
+        {
+            e.HasIndex(x => new { x.AtmId, x.Active });
+            e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.Type).HasMaxLength(30); e.Property(x => x.Reason).HasMaxLength(1000); e.Property(x => x.CreatedBy).HasMaxLength(200);
+        });
+        b.Entity<CashPlanSetting>(e => { e.HasIndex(x => x.Key).IsUnique(); e.Property(x => x.Key).HasMaxLength(50); e.Property(x => x.UpdatedBy).HasMaxLength(200); });
     }
 }

@@ -21,15 +21,18 @@ public class CashPlanService : ICashPlanService
     private static readonly ForecastEnsemble Ensemble = new(new IDemandModel[] { new WeekdayProfileModel(), new HoltWintersModel(), new CalendarRidgeModel() });
 
     private readonly ICashForecastService _cash; private readonly IDashboardService _dash; private readonly IUnitOfWork _uow;
-    private readonly CashForecastOptions _cf; private readonly ForecastingSettings _s; private readonly PortalClock _clock;
+    private readonly CashForecastOptions _cf; private readonly ForecastingSettings _base; private readonly PortalClock _clock;
 
     public CashPlanService(ICashForecastService cash, IDashboardService dash, IUnitOfWork uow, IOptions<CashForecastOptions> cf, IOptions<ForecastingSettings> s, PortalClock clock)
-    { _cash = cash; _dash = dash; _uow = uow; _cf = cf.Value; _s = s.Value; _clock = clock; }
+    { _cash = cash; _dash = dash; _uow = uow; _cf = cf.Value; _base = s.Value; _clock = clock; }
 
     public async Task<CashPlanResult> GetPlanAsync(CancellationToken ct = default)
     {
         var nowUtc = DateTime.UtcNow; var today = DateOnly.FromDateTime(_clock.ToLocal(nowUtc));
         var warnings = new List<string>();
+        var _s = await CashPlanSettingsStore.ResolveAsync(_uow, _base, ct);
+        var ovRows = await _uow.Repo<CashPlanOverride>().Query().AsNoTracking().Where(o => o.Active && o.ValidUntilUtc > nowUtc).ToListAsync(ct);
+        var overrides = ovRows.GroupBy(o => o.AtmId).ToDictionary(g => g.Key, g => g.Select(CashPlanSettingsStore.ToInfo).ToList());
         var estate = await _cash.GetEstateAsync(null, ct);
         var meta = (await _dash.GetAtmsAsync(new AtmFilter(), ct)).ToDictionary(a => a.Id);
         var fromDay = today.AddDays(-_s.Models.MaxHistoryDays).ToDateTime(TimeOnly.MinValue);
@@ -66,12 +69,13 @@ public class CashPlanService : ICashPlanService
         warnings.Add("ATM coordinates are not available from KTC in the portal, so trip distance and cost are not estimated; trips only group ATMs by region, site and stop limit.");
         warnings.Add("Hourly shape of withdrawals is the default profile until hourly counters are stored; cashout times are approximate.");
 
-        var fleet = ReplenishmentPlanner.PlanFleet(inputs);
+        var fleet = ReplenishmentPlanner.PlanFleet(inputs, overrides);
         var names = estate.Atms.ToDictionary(x => x.AtmId, x => x.AtmName);
         var visits = fleet.Visits.Select(p => new CashPlanVisit(p.AtmId, names.GetValueOrDefault(p.AtmId, p.AtmId), p.Region, p.CurrentPct, p.ForecastPct, (p.Priority ?? Priority.P4).ToString(), p.Risk.ToString(),
             p.ExpectedCashoutUtc, p.VisitStartUtc ?? nowUtc, p.VisitEndUtc ?? nowUtc.AddHours(2), p.Denoms.Select(d => new CashPlanLoad(d.Denomination, d.CurrentNotes, d.LoadNotes)).ToList(),
-            p.LoadNotesTotal, p.LoadAmount, p.Confidence, p.IsSameSiteAddOn, p.Comments)).ToList();
+            p.LoadNotesTotal, p.LoadAmount, p.Confidence, p.IsSameSiteAddOn, p.Comments, p.IsManualOverride, 0)).ToList();
         var trips = fleet.Trips.Select(t => new CashPlanTrip(t.Region, t.Date, t.DistinctSites, t.TotalCash, t.Km, t.Cost, t.Stops.Select(s => s.AtmId).ToList())).ToList();
+        visits = visits.Select(v => v with { TripNo = trips.FindIndex(t => t.AtmIds.Contains(v.AtmId)) + 1 }).ToList();
         return new CashPlanResult(nowUtc, inputs.Count, noHistory, visits, trips, warnings);
     }
 
@@ -88,5 +92,31 @@ public class CashPlanService : ICashPlanService
             if (perDay.TryGetValue(d.AddDays(-1), out var before) && perDay.TryGetValue(d, out var after) && after <= before) { y[i] = before - after; valid[i] = true; }
         }
         return new DemandSeries { Start = start, Values = y, Valid = valid, Flags = flags };
+    }
+}
+
+/// <summary>Admin settings stored in the database: a partial JSON merged over the CashPlan section of appsettings.</summary>
+public static class CashPlanSettingsStore
+{
+    public const string Key = "cashplan";
+    public static async Task<ForecastingSettings> ResolveAsync(IUnitOfWork uow, ForecastingSettings baseSettings, CancellationToken ct)
+    {
+        var row = await uow.Repo<CashPlanSetting>().Query().AsNoTracking().FirstOrDefaultAsync(x => x.Key == Key, ct);
+        if (row == null || string.IsNullOrWhiteSpace(row.Json) || row.Json == "{}") return baseSettings;
+        return SettingsMerge.Resolve(SettingsMerge.ToJson(baseSettings), row.Json);
+    }
+
+    public static ReplenishmentPlanner.OverrideInfo ToInfo(CashPlanOverride o)
+    {
+        Dictionary<int, int>? loads = null; DateTime? visit = null; Priority? prio = null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(o.PayloadJson);
+            if (o.Type == nameof(OverrideType.SetLoad)) loads = doc.RootElement.EnumerateObject().ToDictionary(p => int.Parse(p.Name), p => p.Value.GetInt32());
+            if (o.Type == nameof(OverrideType.SetVisitTime)) visit = doc.RootElement.GetProperty("visitUtc").GetDateTime().ToUniversalTime();
+            if (o.Type == nameof(OverrideType.SetPriority)) prio = Enum.Parse<Priority>(doc.RootElement.GetProperty("priority").GetString()!);
+        }
+        catch { /* validated when saved */ }
+        return new(Enum.Parse<OverrideType>(o.Type), loads, visit, prio, o.Reason);
     }
 }
