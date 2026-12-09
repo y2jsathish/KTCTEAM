@@ -185,7 +185,7 @@ public class CashForecastOptions
     /// <summary>Days of EJ read for the latest counter report on the ATM forecast page.</summary>
     public int EjDays { get; set; } = 2;
     /// <summary>ATMs read at the same time when the whole estate is recalculated.</summary>
-    public int MaxParallel { get; set; } = 3;
+    public int MaxParallel { get; set; } = 5;   // ATMs read at the same time
     /// <summary>Daily snapshots older than this are deleted.</summary>
     public int RetentionDays { get; set; } = 400;
     /// <summary>A usage rate from the counters since the reset, or from loaded minus remaining, needs at least this many days of data (a few hours extrapolated to a day is too unstable).</summary>

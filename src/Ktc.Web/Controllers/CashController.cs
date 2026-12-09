@@ -28,12 +28,17 @@ public class CashController : Controller
 
     private static string? Bad(double? lowPct) => lowPct is { } p && (!double.IsFinite(p) || p < 0 || p > 100) ? "The low-cash threshold must be a percent from 0 to 100." : null;
 
+    /// <summary>Which ATMs the running recalculation has loaded so far (polled by the page).</summary>
+    [HttpGet("/data/cash/recalculate/progress")]
+    public IActionResult Progress() => Ok(CashLoadProgress.Get());
+
     /// <summary>Recalculates the estate now (reads every ATM's cash units; takes a while on a large estate).</summary>
     [HttpPost("/data/cash/recalculate"), Authorize(Policy = Policies.Operator)]
     public async Task<IActionResult> Recalculate(double? lowPct, CancellationToken ct)
     {
         if (Bad(lowPct) is { } e) return BadRequest(new { error = e });
-        var f = await _cash.RunAsync("by " + (User.Identity?.Name ?? "user"), ct);
+        // not tied to the request: leaving the page must not cancel the KTC reads half way
+        var f = await _cash.RunAsync("by " + (User.Identity?.Name ?? "user"), CancellationToken.None);
         await _audit.LogAsync("CashForecast", "Recalculate", null, $"{f.Atms.Count} ATMs");
         return Ok(await _cash.GetEstateAsync(lowPct, ct));
     }

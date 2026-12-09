@@ -82,20 +82,24 @@ public class CashForecastService : ICashForecastService
 
             // ---- cash units now -> CashSnapshot (one row per ATM, unit and day; the latest run of the day wins) ----
             var gate = new SemaphoreSlim(Math.Clamp(_o.MaxParallel, 1, 10));
+            CashLoadProgress.Begin(atms.Select(a => (a.Id, a.Name)));
             var reads = await Task.WhenAll(atms.Select(async a =>
             {
                 await gate.WaitAsync(ct);
                 try
                 {
+                    CashLoadProgress.Loading(a.Id);
                     var (u, w) = await _data.GetCashUnitsAsync(a.Id, ct);
                     IReadOnlyList<KtcLoad>? loads = null;
                     // what was last loaded, from KTC's replenishment records (cached, one light call per ATM); a failure only means the estimate is used
                     if (u != null) try { loads = await _data.GetReplenishmentLoadsAsync(a.Id, _o.LoadLookbackDays, ct); } catch (Exception ex) { _log.LogDebug(ex, "Replenishment records of {Atm} not read", a.Id); }
+                    CashLoadProgress.Finished(a.Id, u == null ? "NoUnits" : "Loaded", loads is { Count: > 0 }, u == null ? w.FirstOrDefault() : null);
                     return (Atm: a, Units: u, Warnings: w, Loads: loads);
                 }
-                catch (Exception ex) { return (Atm: a, Units: (IReadOnlyList<CashUnitLevel>?)null, Warnings: (IReadOnlyList<string>)new[] { ex.Message }, Loads: (IReadOnlyList<KtcLoad>?)null); }
+                catch (Exception ex) { CashLoadProgress.Finished(a.Id, "Failed", false, ex.Message); return (Atm: a, Units: (IReadOnlyList<CashUnitLevel>?)null, Warnings: (IReadOnlyList<string>)new[] { ex.Message }, Loads: (IReadOnlyList<KtcLoad>?)null); }
                 finally { gate.Release(); }
             }));
+            CashLoadProgress.End();
             await StoreSnapshotsAsync(reads.Where(r => r.Units != null).Select(r => (r.Atm.Id, r.Atm.Name, r.Units!)), today, nowUtc, ct);
             var withLoads = reads.Count(r => r.Loads is { Count: > 0 });
             if (reads.Length > 0 && withLoads < reads.Count(r => r.Units != null))
