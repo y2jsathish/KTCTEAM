@@ -44,7 +44,19 @@ public class CashForecastService : ICashForecastService
             try { f = JsonSerializer.Deserialize<EstateCashForecast>(row.PayloadJson, Json); }
             catch (Exception ex) { _log.LogWarning(ex, "Stored cash forecast could not be read; recalculating"); }
         }
-        return WithThreshold(f ?? await RunAsync("first view", ct), lowPct);
+        if (f == null)
+        {
+            // single flight: concurrent first views wait for one run instead of each reading KTC again
+            await Gate.WaitAsync(ct);
+            try
+            {
+                row = await _uow.Repo<DashboardCache>().Query().AsNoTracking().FirstOrDefaultAsync(x => x.Key == key, ct);
+                if (row != null) try { f = JsonSerializer.Deserialize<EstateCashForecast>(row.PayloadJson, Json); } catch { }
+                f ??= await RunCoreAsync("first view", ct);
+            }
+            finally { Gate.Release(); }
+        }
+        return WithThreshold(f, lowPct);
     }
 
     /// <summary>The estate forecast for a low-cash threshold of <paramref name="lowPct"/> percent of cassette capacity (null = CashForecast:LowNotes).</summary>
@@ -64,7 +76,12 @@ public class CashForecastService : ICashForecastService
     public async Task<EstateCashForecast> RunAsync(string trigger, CancellationToken ct = default)
     {
         await Gate.WaitAsync(ct);
-        try
+        try { return await RunCoreAsync(trigger, ct); }
+        finally { Gate.Release(); }
+    }
+
+    private async Task<EstateCashForecast> RunCoreAsync(string trigger, CancellationToken ct)
+    {
         {
             using var scope = Shared ? KtcTokenScope.ForceService() : null;
             var nowUtc = DateTime.UtcNow; var nowLocal = _clock.ToLocal(nowUtc); var today = nowLocal.Date;
@@ -76,6 +93,9 @@ public class CashForecastService : ICashForecastService
             var lookback = Math.Clamp(_ktc.CounterLookbackDays, 1, 31);
             var fromDay = today.AddDays(-lookback);
             IReadOnlyList<TransactionDto> tx = Array.Empty<TransactionDto>();
+            // Finished days never change: once the whole lookback is stored, only yesterday and today are read from KTC (about 2 days of rows instead of the whole lookback).
+            var storedDays = (await _uow.Repo<CashDailyUsage>().Query().AsNoTracking().Where(u => u.Day >= fromDay && u.Day < today.AddDays(-1)).Select(u => u.Day).Distinct().CountAsync(ct));
+            if (storedDays >= lookback - 1 && lookback > 2) { fromDay = today.AddDays(-1); _log.LogDebug("Cash history stored for {Days} day(s): reading only yesterday and today from KTC", storedDays); }
             try { tx = await _data.SearchTransactionsAsync(new TransactionQuery(From: _clock.LocalDateToUtc(fromDay), To: nowUtc), ct); }
             catch (Exception ex) { warnings.Add("Transactions could not be read: " + ex.Message); }
             await StoreDailyAsync(atms, tx, fromDay, today, nowUtc, ct);
@@ -134,7 +154,6 @@ public class CashForecastService : ICashForecastService
                 items.Count(i => i.Status is CashForecastRules.StatusOut or CashForecastRules.StatusCritical), items.Count(i => i.Status == CashForecastRules.StatusWarning), historyDays);
             return result;
         }
-        finally { Gate.Release(); }
     }
 
     public async Task<AtmCashForecastDetail?> GetAtmAsync(string atmId, double? lowPct = null, CancellationToken ct = default)
