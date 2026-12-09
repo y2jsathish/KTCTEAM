@@ -164,6 +164,8 @@ public class CashForecastOptions
     public int SnapshotHour { get; set; } = 23;
     /// <summary>Turns the daily snapshot job off (the page can still be recalculated by hand).</summary>
     public bool EnableSnapshotJob { get; set; } = true;
+    /// <summary>The background job refreshes the stored forecast when it is older than this many minutes (0 = only the daily run). Pages always show the stored result.</summary>
+    public int RefreshMinutes { get; set; } = 60;
     /// <summary>A cassette counts as out of cash at or below this many notes.</summary>
     public long LowNotes { get; set; } = 50;
     /// <summary>Suggested visit = earliest run-out minus this many days.</summary>

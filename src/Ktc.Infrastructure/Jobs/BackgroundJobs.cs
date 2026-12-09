@@ -112,8 +112,10 @@ public class CashSnapshotJob : BackgroundService
                 var last = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
                     uow.Repo<Ktc.Domain.Entities.DashboardCache>().Query(), x => x.Key == "cash:forecast", stop);
                 var nowLocal = _clock.ToLocal(DateTime.UtcNow);
-                if (Due(last == null ? null : _clock.ToLocal(last.UpdatedUtc), nowLocal, _o.SnapshotHour, startup))
-                    await scope.ServiceProvider.GetRequiredService<ICashForecastService>().RunAsync(startup ? "start-up" : "daily snapshot", stop);
+                var stale = _o.RefreshMinutes > 0 && (last == null || DateTime.UtcNow - last.UpdatedUtc >= TimeSpan.FromMinutes(_o.RefreshMinutes));
+                var daily = Due(last == null ? null : _clock.ToLocal(last.UpdatedUtc), nowLocal, _o.SnapshotHour, startup);
+                if (daily || stale)
+                    await scope.ServiceProvider.GetRequiredService<ICashForecastService>().RunAsync(startup ? "start-up" : daily ? "daily snapshot" : "hourly refresh", stop);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _log.LogError(ex, "Cash snapshot cycle failed"); }
