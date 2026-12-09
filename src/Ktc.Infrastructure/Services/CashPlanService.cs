@@ -1,0 +1,92 @@
+using System.Text.RegularExpressions;
+using Ktc.Application.Abstractions;
+using Ktc.Application.CashPlan;
+using Ktc.Application.Models;
+using Ktc.Application.Options;
+using Ktc.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Ktc.Infrastructure.Services;
+
+/// <summary>
+/// Cash planning (phase 1): runs the ensemble forecast and the replenishment rules on the data the portal already stores.
+/// Demand per denomination and day = drop in notes between consecutive daily snapshots; days where the count went up (replenishment or
+/// recycled deposits) or a day is missing are skipped, so demand on those days is unknown, not zero. Current notes come from the latest
+/// estate forecast. Result is a recommendation only.
+/// </summary>
+public class CashPlanService : ICashPlanService
+{
+    private static readonly Regex NotDispensing = new(@"reject|retract|cash\s*-?\s*in\b|deposit|escrow", RegexOptions.IgnoreCase);
+    private static readonly ForecastEnsemble Ensemble = new(new IDemandModel[] { new WeekdayProfileModel(), new HoltWintersModel(), new CalendarRidgeModel() });
+
+    private readonly ICashForecastService _cash; private readonly IDashboardService _dash; private readonly IUnitOfWork _uow;
+    private readonly CashForecastOptions _cf; private readonly ForecastingSettings _s; private readonly PortalClock _clock;
+
+    public CashPlanService(ICashForecastService cash, IDashboardService dash, IUnitOfWork uow, IOptions<CashForecastOptions> cf, IOptions<ForecastingSettings> s, PortalClock clock)
+    { _cash = cash; _dash = dash; _uow = uow; _cf = cf.Value; _s = s.Value; _clock = clock; }
+
+    public async Task<CashPlanResult> GetPlanAsync(CancellationToken ct = default)
+    {
+        var nowUtc = DateTime.UtcNow; var today = DateOnly.FromDateTime(_clock.ToLocal(nowUtc));
+        var warnings = new List<string>();
+        var estate = await _cash.GetEstateAsync(null, ct);
+        var meta = (await _dash.GetAtmsAsync(new AtmFilter(), ct)).ToDictionary(a => a.Id);
+        var fromDay = today.AddDays(-_s.Models.MaxHistoryDays).ToDateTime(TimeOnly.MinValue);
+        var snaps = await _uow.Repo<CashSnapshot>().Query().AsNoTracking().Where(x => x.Day >= fromDay && x.Denomination != null && x.Denomination > 0).ToListAsync(ct);
+        var byAtm = snaps.Where(x => !NotDispensing.IsMatch(x.UnitType ?? "") && !NotDispensing.IsMatch(x.Unit)).GroupBy(x => x.AtmId).ToDictionary(g => g.Key, g => g.ToList());
+
+        var cal = new CalendarModel(_s.Peak);
+        var inputs = new List<PlanInput>(); int noHistory = 0;
+        foreach (var a in estate.Atms)
+        {
+            var units = a.Units.Where(u => u.Denomination is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit)).ToList();
+            if (units.Count == 0) continue;
+            meta.TryGetValue(a.AtmId, out var m);
+            var region = m?.Region is { Length: > 0 } r ? r : "Default";
+            var denoms = new List<DenomInput>(); double confSum = 0; int confN = 0;
+            foreach (var g in units.GroupBy(u => (int)u.Denomination!.Value))
+            {
+                if (!_s.Denominations.Any(d => d.Enabled && d.Value == g.Key)) continue;
+                var series = BuildSeries(byAtm.GetValueOrDefault(a.AtmId), g.Key, today, region, cal);
+                var future = Enumerable.Range(0, 14).Select(i => cal.Flags(today.AddDays(i), region)).ToList();
+                var sf = Ensemble.Forecast(series, future, cal, _s.Peak, _s.Models);
+                if (sf.ColdStart) noHistory++;
+                denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = (int)g.Sum(u => u.Notes), CapacityNotes = (int)(_cf.CassetteCapacity * g.Count()), DailyMean = sf.Mean, Sigma = sf.Sigma });
+                confSum += (1 - Math.Min(1, sf.EnsembleWape)) * 100 * (sf.ColdStart ? 0.5 : 1); confN++;
+            }
+            if (denoms.Count == 0) continue;
+            inputs.Add(new PlanInput
+            {
+                AtmId = a.AtmId, AtmName = a.AtmName, Region = region, SiteId = string.IsNullOrWhiteSpace(m?.Branch) ? "" : region + "|" + m!.Branch,
+                Denominations = denoms, Settings = _s, AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
+            });
+        }
+        if (inputs.Count > 0 && noHistory > 0) warnings.Add($"{noHistory} denomination series have less than {_s.Models.MinHistoryDays} usable days of snapshots: they use a plain average and low confidence. Accuracy improves as daily snapshots accumulate.");
+        warnings.Add("ATM coordinates are not available from KTC in the portal, so trip distance and cost are not estimated; trips only group ATMs by region, site and stop limit.");
+        warnings.Add("Hourly shape of withdrawals is the default profile until hourly counters are stored; cashout times are approximate.");
+
+        var fleet = ReplenishmentPlanner.PlanFleet(inputs);
+        var names = estate.Atms.ToDictionary(x => x.AtmId, x => x.AtmName);
+        var visits = fleet.Visits.Select(p => new CashPlanVisit(p.AtmId, names.GetValueOrDefault(p.AtmId, p.AtmId), p.Region, p.CurrentPct, p.ForecastPct, (p.Priority ?? Priority.P4).ToString(), p.Risk.ToString(),
+            p.ExpectedCashoutUtc, p.VisitStartUtc ?? nowUtc, p.VisitEndUtc ?? nowUtc.AddHours(2), p.Denoms.Select(d => new CashPlanLoad(d.Denomination, d.CurrentNotes, d.LoadNotes)).ToList(),
+            p.LoadNotesTotal, p.LoadAmount, p.Confidence, p.IsSameSiteAddOn, p.Comments)).ToList();
+        var trips = fleet.Trips.Select(t => new CashPlanTrip(t.Region, t.Date, t.DistinctSites, t.TotalCash, t.Km, t.Cost, t.Stops.Select(s => s.AtmId).ToList())).ToList();
+        return new CashPlanResult(nowUtc, inputs.Count, noHistory, visits, trips, warnings);
+    }
+
+    private static DemandSeries BuildSeries(List<CashSnapshot>? rows, int denom, DateOnly today, string region, CalendarModel cal)
+    {
+        var perDay = (rows ?? new()).Where(r => (int)r.Denomination! == denom).GroupBy(r => DateOnly.FromDateTime(r.Day)).ToDictionary(g => g.Key, g => g.Sum(r => r.Notes));
+        if (perDay.Count == 0) return new DemandSeries { Start = today.AddDays(-1), Values = new double[1], Valid = new bool[1], Flags = new[] { cal.Flags(today.AddDays(-1), region) } };
+        var start = perDay.Keys.Min(); int n = today.DayNumber - start.DayNumber;
+        var y = new double[n]; var valid = new bool[n]; var flags = new DayFlags[n];
+        for (int i = 0; i < n; i++)
+        {
+            var d = start.AddDays(i); flags[i] = cal.Flags(d, region);
+            // demand of day d = notes at the start of d minus notes at the start of d+1 (snapshots are taken late in the day, so the day-d snapshot is its end)
+            if (perDay.TryGetValue(d.AddDays(-1), out var before) && perDay.TryGetValue(d, out var after) && after <= before) { y[i] = before - after; valid[i] = true; }
+        }
+        return new DemandSeries { Start = start, Values = y, Valid = valid, Flags = flags };
+    }
+}
