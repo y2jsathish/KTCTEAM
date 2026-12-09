@@ -175,3 +175,33 @@ public class CashPlanJob : BackgroundService
         } while (await timer.WaitForNextTickAsync(stop));
     }
 }
+
+/// <summary>
+/// Keeps the shared (service-account) KTC copies fresh: each cycle it repeats a few calls whose copy is past its freshness and was opened in the
+/// last day, one after the other, so pages find a fresh copy and the load on KTC stays steady. Also deletes copies nobody opened for RetentionDays.
+/// Only runs with KtcStore:ShareAcrossUsers and a service account.
+/// </summary>
+public class KtcStoreJob : BackgroundService
+{
+    private readonly Ktc.Infrastructure.KtcApi.KtcStore _store; private readonly IOptions<Ktc.Application.Options.KtcStoreOptions> _o; private readonly PortalOptions _portal; private readonly KtcOptions _ktc; private readonly ILogger<KtcStoreJob> _log;
+    public KtcStoreJob(Ktc.Infrastructure.KtcApi.KtcStore store, IOptions<Ktc.Application.Options.KtcStoreOptions> o, IOptions<PortalOptions> p, IOptions<KtcOptions> k, ILogger<KtcStoreJob> log) { _store = store; _o = o; _portal = p.Value; _ktc = k.Value; _log = log; }
+
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        var o = _o.Value;
+        if (!o.Enabled || !_portal.EnableBackgroundJobs) return;
+        var refresh = o.EnableRefreshJob && o.ShareAcrossUsers && (_ktc.UseMock || _ktc.ServiceAccount.Configured);
+        await Task.Delay(TimeSpan.FromSeconds(60), stop);
+        var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, o.RefreshEverySeconds))); var lastCleanup = DateTime.MinValue;
+        do
+        {
+            try
+            {
+                if (refresh) foreach (var key in await _store.DueKeysAsync(Math.Max(1, o.MaxRefreshPerCycle), stop)) await _store.RefreshAsync(key, stop);
+                if (DateTime.UtcNow - lastCleanup > TimeSpan.FromHours(1)) { lastCleanup = DateTime.UtcNow; var n = await _store.CleanupAsync(stop); if (n > 0) _log.LogInformation("Deleted {Count} unused stored KTC copies", n); }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log.LogError(ex, "Stored KTC refresh cycle failed"); }
+        } while (await timer.WaitForNextTickAsync(stop));
+    }
+}

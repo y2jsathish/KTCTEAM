@@ -205,6 +205,25 @@ public class CashHourlyUsage : Entity
     public decimal AmountWithdrawn { get; set; }
 }
 
+/// <summary>
+/// A KTC answer kept in the database (compressed JSON) so pages read it from here instead of calling KTC every time.
+/// Partition is "svc" (service-account data shared by all users) or "u:name" (that user's own data).
+/// </summary>
+public class KtcStoredResponse : Entity
+{
+    public string Key { get; set; } = "";            // partition|op|hash(args)
+    public string Partition { get; set; } = "";
+    public string Op { get; set; } = "";
+    public string ArgsJson { get; set; } = "{}";     // lets the refresh job repeat the call
+    public byte[] Payload { get; set; } = Array.Empty<byte>();   // gzip of the JSON answer
+    public int Bytes { get; set; }
+    public int FreshSeconds { get; set; }
+    public DateTime FetchedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime LastAttemptUtc { get; set; } = DateTime.UtcNow;
+    public DateTime LastAccessUtc { get; set; } = DateTime.UtcNow;
+    public string? LastError { get; set; }
+}
+
 // ---------- Cash planning: stored replenishment orders, manual overrides, admin settings ----------
 
 /// <summary>A recommended replenishment order. Draft until a second person approves it; dispatch to the CIT company is a separate step.</summary>

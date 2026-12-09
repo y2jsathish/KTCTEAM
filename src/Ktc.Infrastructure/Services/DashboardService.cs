@@ -38,6 +38,7 @@ public class DashboardService : IDashboardService
         {
             if (!force && _cache.TryGetValue(key, out s) && s != null && (DateTime.UtcNow - s.GeneratedUtc).TotalSeconds < _portal.DashboardRefreshSeconds) return s;
             using var scope = Shared ? KtcTokenScope.ForceService() : null;
+            using var fresh = Ktc.Infrastructure.KtcApi.KtcStoreBypass.Begin();   // the dashboard refresh reads KTC itself and refreshes the stored copies
             var snap = await BuildAsync(ct);
             _cache.Set(key, snap, TimeSpan.FromHours(1));
             if (Shared) _latestShared = snap;
