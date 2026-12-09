@@ -23,6 +23,7 @@ public class KtcDbContext : DbContext
     public DbSet<IncidentAction> IncidentActions => Set<IncidentAction>();
     public DbSet<CashSnapshot> CashSnapshots => Set<CashSnapshot>();
     public DbSet<CashDailyUsage> CashDailyUsages => Set<CashDailyUsage>();
+    public DbSet<CashHourlyUsage> CashHourlyUsages => Set<CashHourlyUsage>();
     public DbSet<CashPlanOrder> CashPlanOrders => Set<CashPlanOrder>();
     public DbSet<CashPlanOrderLine> CashPlanOrderLines => Set<CashPlanOrderLine>();
     public DbSet<CashPlanOverride> CashPlanOverrides => Set<CashPlanOverride>();
@@ -95,6 +96,11 @@ public class KtcDbContext : DbContext
             e.HasIndex(x => new { x.AtmId, x.Day }).IsUnique(); e.HasIndex(x => x.Day);
             e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Client).HasMaxLength(200);
             e.Property(x => x.AmountWithdrawn).HasPrecision(18, 2); e.Property(x => x.AmountDeposited).HasPrecision(18, 2); e.Property(x => x.AmountChequeDeposited).HasPrecision(18, 2);
+        });
+        b.Entity<CashHourlyUsage>(e =>
+        {
+            e.HasIndex(x => new { x.AtmId, x.Day, x.Hour }).IsUnique(); e.HasIndex(x => x.Day);
+            e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AmountWithdrawn).HasPrecision(18, 2);
         });
         b.Entity<CashPlanOrder>(e =>
         {

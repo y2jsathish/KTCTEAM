@@ -446,4 +446,22 @@ public static class CashForecastRules
                 g.Key >= todayLocal,
                 g.Count(x => x.Names.Contains(C)), g.Where(x => x.Names.Contains(C)).Sum(x => x.Amount ?? 0))).ToList();
     }
+
+    /// <summary>Cash withdrawals per local day and hour of one ATM's transactions.</summary>
+    public static List<(DateTime Day, int Hour, int Withdrawals, decimal Amount)> Hourly(IEnumerable<TransactionDto> tx, Func<DateTime, DateTime> toLocal) =>
+        tx.Where(t => t.Success && !CounterRules.IsSupervisorType(t.Type) && CounterRules.CountersFor(t).Contains("Cash withdrawals"))
+            .Select(t => (L: toLocal(t.TimeUtc), t.Amount)).GroupBy(x => (x.L.Date, x.L.Hour))
+            .Select(g => (g.Key.Date, g.Key.Hour, g.Count(), g.Sum(x => x.Amount ?? 0))).OrderBy(x => x.Date).ThenBy(x => x.Hour).ToList();
+
+    /// <summary>
+    /// Share of daily demand per local hour (sums to 1) from observed hourly withdrawal counts, shrunk towards <paramref name="prior"/>:
+    /// with few observations the prior dominates; <paramref name="priorWeight"/> is the number of withdrawals the prior is worth.
+    /// </summary>
+    public static double[] HourShape(IReadOnlyList<double> observed, double[] prior, double priorWeight = 200)
+    {
+        var total = observed.Sum(); var psum = prior.Sum();
+        var r = new double[24];
+        for (int h = 0; h < 24; h++) r[h] = observed[h] + priorWeight * prior[h] / psum;
+        var s = r.Sum(); return r.Select(x => x / s).ToArray();
+    }
 }

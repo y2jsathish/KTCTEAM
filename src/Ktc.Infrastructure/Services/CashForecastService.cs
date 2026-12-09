@@ -99,6 +99,7 @@ public class CashForecastService : ICashForecastService
             try { tx = await _data.SearchTransactionsAsync(new TransactionQuery(From: _clock.LocalDateToUtc(fromDay), To: nowUtc), ct); }
             catch (Exception ex) { warnings.Add("Transactions could not be read: " + ex.Message); }
             await StoreDailyAsync(atms, tx, fromDay, today, nowUtc, ct);
+            await StoreHourlyAsync(tx, fromDay, ct);
 
             // ---- cash units now -> CashSnapshot (one row per ATM, unit and day; the latest run of the day wins) ----
             var gate = new SemaphoreSlim(Math.Clamp(_o.MaxParallel, 1, 10));
@@ -265,6 +266,26 @@ public class CashForecastService : ICashForecastService
         catch (Exception ex) { _log.LogWarning(ex, "Could not store the daily cash history"); }
     }
 
+    /// <summary>Hourly withdrawals per ATM for the days just read from KTC (replaced per ATM and day, so a re-read of today stays correct).</summary>
+    private async Task StoreHourlyAsync(IReadOnlyList<TransactionDto> tx, DateTime fromDay, CancellationToken ct)
+    {
+        ct = CancellationToken.None;
+        try
+        {
+            var repo = _uow.Repo<CashHourlyUsage>();
+            var existing = (await repo.Query().Where(h => h.Day >= fromDay).ToListAsync(ct)).ToDictionary(h => (h.AtmId, h.Day, h.Hour));
+            foreach (var g in tx.Where(t => t.AtmId.Length > 0).GroupBy(t => t.AtmId))
+                foreach (var h in CashForecastRules.Hourly(g, _clock.ToLocal).Where(h => h.Day >= fromDay))
+                {
+                    if (!existing.TryGetValue((g.Key, h.Day, h.Hour), out var row)) { row = new CashHourlyUsage { AtmId = g.Key, Day = h.Day, Hour = h.Hour }; await repo.AddAsync(row, ct); }
+                    else repo.Update(row);
+                    row.Withdrawals = h.Withdrawals; row.AmountWithdrawn = h.Amount;
+                }
+            await _uow.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not store the hourly cash history"); }
+    }
+
     private async Task StoreSnapshotsAsync(IEnumerable<(string AtmId, string AtmName, IReadOnlyList<CashUnitLevel> Units)> atms, DateTime today, DateTime nowUtc, CancellationToken ct)
     {
         // Local DB writes are short and must finish even if the caller's request is aborted; a cancelled token would drop the history mid-way.
@@ -312,8 +333,9 @@ public class CashForecastService : ICashForecastService
             var s = _uow.Repo<CashSnapshot>(); var u = _uow.Repo<CashDailyUsage>();
             var old = await s.Query().Where(x => x.Day < cut).Take(5000).ToListAsync(ct);
             var oldU = await u.Query().Where(x => x.Day < cut).Take(5000).ToListAsync(ct);
-            if (old.Count + oldU.Count == 0) return;
-            old.ForEach(s.Remove); oldU.ForEach(u.Remove);
+            var hr = _uow.Repo<CashHourlyUsage>(); var oldH = await hr.Query().Where(x => x.Day < cut).Take(20000).ToListAsync(ct);
+            if (old.Count + oldU.Count + oldH.Count == 0) return;
+            old.ForEach(s.Remove); oldU.ForEach(u.Remove); oldH.ForEach(hr.Remove);
             await _uow.SaveChangesAsync(ct);
         }
         catch (Exception ex) { _log.LogWarning(ex, "Could not delete old cash history"); }

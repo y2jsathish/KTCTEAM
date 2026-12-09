@@ -195,6 +195,16 @@ public class CashDailyUsage : Entity
     public bool Partial { get; set; }                // the day was not over when captured
 }
 
+/// <summary>Cash withdrawals per ATM, local day and local hour (actual). Feeds the hourly demand shape used for cash-out times and peak hours.</summary>
+public class CashHourlyUsage : Entity
+{
+    public DateTime Day { get; set; }                // portal-local date
+    public int Hour { get; set; }                    // portal-local hour 0-23
+    public string AtmId { get; set; } = "";
+    public int Withdrawals { get; set; }
+    public decimal AmountWithdrawn { get; set; }
+}
+
 // ---------- Cash planning: stored replenishment orders, manual overrides, admin settings ----------
 
 /// <summary>A recommended replenishment order. Draft until a second person approves it; dispatch to the CIT company is a separate step.</summary>
