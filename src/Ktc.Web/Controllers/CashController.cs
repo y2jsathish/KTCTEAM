@@ -8,8 +8,9 @@ namespace Ktc.Web.Controllers;
 /// <summary>Cash Forecasting menu (phase 1): cash position, run-out estimates, suggested replenishment and reconciliation. Results are estimates.</summary>
 public class CashController : Controller
 {
+    private readonly Ktc.Application.CashPlan.ICashPlanService _plan;
     private readonly ICashForecastService _cash; private readonly IAuditService _audit; private readonly ILogger<CashController> _log;
-    public CashController(ICashForecastService cash, IAuditService audit, ILogger<CashController> log) { _cash = cash; _audit = audit; _log = log; }
+    public CashController(ICashForecastService cash, Ktc.Application.CashPlan.ICashPlanService plan, IAuditService audit, ILogger<CashController> log) { _plan = plan; _cash = cash; _audit = audit; _log = log; }
 
     [Audit("CashView", "Cash forecasting")]
     public IActionResult Index() => View();
@@ -47,4 +48,8 @@ public class CashController : Controller
     /// <summary>Actual cash withdrawn / deposited per day across the estate (stored history).</summary>
     [HttpGet("/data/cash/daily")]
     public async Task<IActionResult> Daily(int days = 14, CancellationToken ct = default) => Ok(await _cash.GetDailyAsync(days, ct));
+
+    /// <summary>Recommended replenishment plan (estimate, draft only): visits with load per denomination, priority P1-P4, visit window and trips.</summary>
+    [HttpGet("/data/cash/plan")]
+    public async Task<IActionResult> Plan(CancellationToken ct) => Ok(await _plan.GetPlanAsync(ct));
 }
