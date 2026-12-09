@@ -397,6 +397,42 @@ namespace Ktc.Infrastructure.Data.Migrations
                     b.ToTable("CashDailyUsages");
                 });
 
+            modelBuilder.Entity("Ktc.Domain.Entities.CashHourlyUsage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountWithdrawn")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("AtmId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Hour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Withdrawals")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Day");
+
+                    b.HasIndex("AtmId", "Day", "Hour")
+                        .IsUnique();
+
+                    b.ToTable("CashHourlyUsages");
+                });
+
             modelBuilder.Entity("Ktc.Domain.Entities.CashPlanOrder", b =>
                 {
                     b.Property<int>("Id")

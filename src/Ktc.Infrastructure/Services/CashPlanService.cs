@@ -39,6 +39,7 @@ public class CashPlanService : ICashPlanService
         var snaps = await _uow.Repo<CashSnapshot>().Query().AsNoTracking().Where(x => x.Day >= fromDay && x.Denomination != null && x.Denomination > 0).ToListAsync(ct);
         var byAtm = snaps.Where(x => !NotDispensing.IsMatch(x.UnitType ?? "") && !NotDispensing.IsMatch(x.Unit)).GroupBy(x => x.AtmId).ToDictionary(g => g.Key, g => g.ToList());
 
+        var hourly = (await _uow.Repo<CashHourlyUsage>().Query().AsNoTracking().Where(h => h.Day >= fromDay).ToListAsync(ct)).GroupBy(h => h.AtmId).ToDictionary(g => g.Key, g => g.ToList());
         var cal = new CalendarModel(_s.Peak);
         var inputs = new List<PlanInput>(); int noHistory = 0;
         foreach (var a in estate.Atms)
@@ -62,12 +63,13 @@ public class CashPlanService : ICashPlanService
             inputs.Add(new PlanInput
             {
                 AtmId = a.AtmId, AtmName = a.AtmName, Region = region, SiteId = string.IsNullOrWhiteSpace(m?.Branch) ? "" : region + "|" + m!.Branch,
-                Denominations = denoms, Settings = _s, AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
+                Denominations = denoms, Settings = _s, WeekdayShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), false, cal.IsWeekend), WeekendShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), true, cal.IsWeekend), AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
             });
         }
         if (inputs.Count > 0 && noHistory > 0) warnings.Add($"{noHistory} denomination series have less than {_s.Models.MinHistoryDays} usable days of snapshots: they use a plain average and low confidence. Accuracy improves as daily snapshots accumulate.");
         warnings.Add("ATM coordinates are not available from KTC in the portal, so trip distance and cost are not estimated; trips only group ATMs by region, site and stop limit.");
-        warnings.Add("Hourly shape of withdrawals is the default profile until hourly counters are stored; cashout times are approximate.");
+        var withHourly = inputs.Count(i => hourly.ContainsKey(i.AtmId));
+        warnings.Add(withHourly == 0 ? "Hourly withdrawals are not stored yet, so cash-out times use the default daily profile (they are stored from the next recalculation)." : $"Cash-out times use each ATM's own hourly withdrawal pattern ({withHourly} of {inputs.Count} ATMs have hourly history; the others blend towards the default profile).");
 
         var fleet = ReplenishmentPlanner.PlanFleet(inputs, overrides);
         var names = estate.Atms.ToDictionary(x => x.AtmId, x => x.AtmName);
@@ -118,5 +120,13 @@ public static class CashPlanSettingsStore
         }
         catch { /* validated when saved */ }
         return new(Enum.Parse<OverrideType>(o.Type), loads, visit, prio, o.Reason);
+    }
+
+    internal static double[] ShapeFor(List<CashHourlyUsage>? rows, bool weekend, Func<DateOnly, bool> isWeekend)
+    {
+        if (rows == null) return PlanInput.DefaultShape;
+        var obs = new double[24];
+        foreach (var r in rows) if (isWeekend(DateOnly.FromDateTime(r.Day)) == weekend) obs[r.Hour] += r.Withdrawals;
+        return Ktc.Application.Logic.CashForecastRules.HourShape(obs, PlanInput.DefaultShape);
     }
 }
