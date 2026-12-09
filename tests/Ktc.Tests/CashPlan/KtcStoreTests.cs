@@ -14,7 +14,7 @@ namespace Ktc.Tests.CashPlan;
 
 public class KtcStoreTests
 {
-    class FakeKtc : IKtcDataService
+    internal class FakeKtc : IKtcDataService
     {
         public int Calls; public bool Fail; public int AtmCount = 2; public int DelayMs;
         public async Task<(IReadOnlyList<AtmDto> Atms, List<string> Warnings)> GetAtmsAsync(CancellationToken ct = default)
@@ -29,7 +29,12 @@ public class KtcStoreTests
         public Task<IReadOnlyList<TicketDto>> SearchTicketsAsync(TicketQuery query, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<TicketDto?> GetTicketAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<TicketDetails?> GetTicketDetailsAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<TransactionDto>> SearchTransactionsAsync(TransactionQuery query, CancellationToken ct = default) => throw new NotImplementedException();
+        public List<TransactionDto> Rows = new(); public List<DateTime?> TxFroms = new();
+        public Task<IReadOnlyList<TransactionDto>> SearchTransactionsAsync(TransactionQuery query, CancellationToken ct = default)
+        {
+            TxFroms.Add(query.From);
+            return Task.FromResult<IReadOnlyList<TransactionDto>>(Rows.Where(t => t.TimeUtc >= query.From && t.TimeUtc <= (query.To ?? DateTime.MaxValue)).OrderByDescending(t => t.TimeUtc).ToList());
+        }
         public Task<TransactionDto?> GetTransactionAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<AtmGeneral?> GetAtmGeneralAsync(string atmId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<AtmReplenishment?> GetReplenishmentAsync(string atmId, CancellationToken ct = default) => throw new NotImplementedException();
@@ -133,5 +138,50 @@ public class KtcStoreMaintenanceTests
         (await store.CleanupAsync(default)).Should().Be(1);
         using var s2 = sp.CreateScope();
         (await s2.ServiceProvider.GetRequiredService<KtcDbContext>().KtcStoredResponses.Select(x => x.Key).ToListAsync()).Should().Equal("b");
+    }
+}
+
+
+public class KtcStoreIncrementalTests
+{
+    static KtcStore Make(KtcStoreOptions? o = null)
+    {
+        var sc = new ServiceCollection(); var name = Guid.NewGuid().ToString();
+        sc.AddDbContext<KtcDbContext>(x => x.UseInMemoryDatabase(name));
+        return new KtcStore(sc.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Options.Create(o ?? new KtcStoreOptions()), NullLogger<KtcStore>.Instance);
+    }
+    static TransactionDto T(string id, DateTime t) => new() { Id = id, AtmId = "1", TimeUtc = t, Success = true };
+    static string Args(DateTime from) => System.Text.Json.JsonSerializer.Serialize(new TxArgs(null, null, null, null, from, null), KtcOps.Json);
+    static Task<List<TransactionDto>?> Tx(KtcStore s, KtcStoreTests.FakeKtc k, DateTime from, bool bypass) { using var b = bypass ? KtcStoreBypass.Begin() : null; return s.GetAsync<List<TransactionDto>>("svc", "Tx", Args(from), 120, k, default); }
+
+    [Fact]
+    public async Task Refresh_asks_KTC_only_for_new_rows_and_merges_them()
+    {
+        var day = DateTime.UtcNow.Date; var s = Make(); var k = new KtcStoreTests.FakeKtc();
+        for (int i = 0; i < 100; i++) k.Rows.Add(T("a" + i, DateTime.UtcNow.AddMinutes(-60 - i)));
+        (await Tx(s, k, day, false))!.Should().HaveCount(100);                     // first read: everything
+        k.Rows.Add(T("new1", DateTime.UtcNow.AddSeconds(-5))); k.Rows.Add(T("new2", DateTime.UtcNow.AddSeconds(-2)));
+        var r = await Tx(s, k, day, bypass: true);                                  // refresh: only what is new
+        r!.Should().HaveCount(102); r.Select(x => x.Id).Distinct().Should().HaveCount(102);
+        r[0].Id.Should().Be("new2");                                                // newest first, as before
+        k.TxFroms[0].Should().Be(day); k.TxFroms[1]!.Value.Should().BeAfter(DateTime.UtcNow.AddMinutes(-10));
+    }
+
+    [Fact]
+    public async Task Whole_period_is_read_again_after_the_full_refresh_time()
+    {
+        var day = DateTime.UtcNow.Date; var s = Make(new KtcStoreOptions { FullRefreshMinutes = 0 }); var k = new KtcStoreTests.FakeKtc();
+        k.Rows.Add(T("a", DateTime.UtcNow.AddMinutes(-30)));
+        await Tx(s, k, day, false); await Task.Delay(20); await Tx(s, k, day, bypass: true);
+        k.TxFroms.Should().OnlyContain(f => f == day);
+    }
+
+    [Fact]
+    public async Task A_row_seen_again_in_the_overlap_is_not_duplicated()
+    {
+        var day = DateTime.UtcNow.Date; var s = Make(); var k = new KtcStoreTests.FakeKtc();
+        k.Rows.Add(T("late", DateTime.UtcNow.AddSeconds(-30)));
+        await Tx(s, k, day, false); k.Rows.Add(T("x", DateTime.UtcNow.AddSeconds(-1)));
+        (await Tx(s, k, day, bypass: true))!.Select(t => t.Id).Should().Equal("x", "late");
     }
 }

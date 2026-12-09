@@ -221,6 +221,7 @@ public class KtcStoredResponse : Entity
     public DateTime FetchedUtc { get; set; } = DateTime.UtcNow;
     public DateTime LastAttemptUtc { get; set; } = DateTime.UtcNow;
     public DateTime LastAccessUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? LastFullUtc { get; set; }      // last time the whole answer (not only the new part) was read from KTC
     public string? LastError { get; set; }
 }
 

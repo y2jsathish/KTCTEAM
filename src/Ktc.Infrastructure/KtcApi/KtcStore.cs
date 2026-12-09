@@ -134,13 +134,39 @@ public class KtcStore
 
     private async Task<string?> FetchAndStoreAsync(IKtcDataService inner, string partition, string op, string args, int freshSeconds, CancellationToken ct)
     {
+        if (op == "Tx" && _opt.Value.IncrementalTransactions && await TryIncrementalAsync(inner, partition, args, freshSeconds, ct) is { } merged) return merged;
         var (value, keep) = await KtcOps.RunAsync(inner, op, args, ct);
         var json = JsonSerializer.Serialize(value, KtcOps.Json);
-        if (keep) await UpsertAsync(partition, op, args, json, freshSeconds);
+        if (keep) await UpsertAsync(partition, op, args, json, freshSeconds, DateTime.UtcNow);
         return value == null ? null : json;
     }
 
-    private async Task UpsertAsync(string partition, string op, string args, string json, int freshSeconds)
+    /// <summary>
+    /// Transactions "from X up to now": when a copy exists that was read less than FullRefreshMinutes ago, ask KTC only for the rows since that read
+    /// (minus a small overlap), merge them into the copy by transaction id and keep the order. Null = no usable copy, read everything.
+    /// </summary>
+    private async Task<string?> TryIncrementalAsync(IKtcDataService inner, string partition, string args, int freshSeconds, CancellationToken ct)
+    {
+        var o = _opt.Value; var key = KeyOf(partition, "Tx", args); var now = DateTime.UtcNow;
+        KtcStoredResponse? prior;
+        using (var sc = _sf.CreateScope()) { var db = sc.ServiceProvider.GetRequiredService<KtcDbContext>(); prior = await db.KtcStoredResponses.AsNoTracking().FirstOrDefaultAsync(x => x.Key == key, ct); }
+        if (prior?.LastFullUtc == null || now - prior.LastFullUtc.Value > TimeSpan.FromMinutes(o.FullRefreshMinutes) || now - prior.FetchedUtc > TimeSpan.FromHours(6)) return null;
+        var a = JsonSerializer.Deserialize<TxArgs>(args, KtcOps.Json)!;
+        var oldRows = JsonSerializer.Deserialize<List<TransactionDto>>(Unpack(prior.Payload), KtcOps.Json) ?? new();
+        var since = prior.FetchedUtc.AddMinutes(-Math.Max(1, o.OverlapMinutes));
+        var fresh = await inner.SearchTransactionsAsync(new TransactionQuery(a.AtmId, a.Client, a.Region, since, now, a.Success), ct);
+        var ids = fresh.Select(t => t.Id).ToHashSet();
+        var merged = oldRows.Where(t => t.TimeUtc < since && !ids.Contains(t.Id)).Concat(fresh).ToList();
+        if (oldRows.Count > 1)   // keep the order KTC gave (newest first or oldest first); with one old row there is nothing to tell it by, so the rows stay as read
+            merged = (oldRows[0].TimeUtc >= oldRows[^1].TimeUtc ? merged.OrderByDescending(t => t.TimeUtc) : merged.OrderBy(t => t.TimeUtc)).ToList();
+        else merged = fresh.Concat(merged.Where(t => !ids.Contains(t.Id))).ToList();
+        var json = JsonSerializer.Serialize(merged, KtcOps.Json);
+        _log.LogDebug("Transactions refreshed incrementally: {New} new row(s) since {Since:u}, {Total} in the copy", fresh.Count, since, merged.Count);
+        await UpsertAsync(partition, "Tx", args, json, freshSeconds, prior.LastFullUtc);
+        return json;
+    }
+
+    private async Task UpsertAsync(string partition, string op, string args, string json, int freshSeconds, DateTime? lastFull)
     {
         try
         {
@@ -148,7 +174,7 @@ public class KtcStore
             using var sc = _sf.CreateScope(); var db = sc.ServiceProvider.GetRequiredService<KtcDbContext>();
             var row = await db.KtcStoredResponses.FirstOrDefaultAsync(x => x.Key == key);
             if (row == null) { row = new KtcStoredResponse { Key = key, Partition = partition, Op = op, ArgsJson = args, LastAccessUtc = now }; db.KtcStoredResponses.Add(row); }
-            row.Payload = bytes; row.Bytes = bytes.Length; row.FreshSeconds = freshSeconds; row.FetchedUtc = now; row.LastAttemptUtc = now; row.LastError = null;
+            row.Payload = bytes; row.Bytes = bytes.Length; row.FreshSeconds = freshSeconds; row.FetchedUtc = now; row.LastAttemptUtc = now; row.LastFullUtc = lastFull; row.LastError = null;
             await db.SaveChangesAsync();
         }
         catch (Exception ex) { _log.LogWarning(ex, "Could not store the KTC copy of {Op}", op); }
