@@ -6,6 +6,8 @@ public record CashAtmData(decimal? NormalDailyAed, decimal? PeakDailyAed, IReadO
     public bool NeverOrder { get; init; }
     public bool AlwaysAdd { get; init; }
     public bool IsTg { get; init; }
+    public string? Location { get; init; }
+    public string? Emirate { get; init; }
     public string? DeliverySlot { get; init; }          // used when no slot follows from the fill %
 
     /// <summary>Notes of one value taken per day; the normal rate is used when there is no peak rate. Null when the workbook gives none.</summary>

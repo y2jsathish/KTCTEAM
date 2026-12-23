@@ -242,6 +242,8 @@ public class CashAtmProfile : Entity
     public bool AlwaysAdd { get; set; }
     public bool IsTg { get; set; }
     public string? DeliverySlot { get; set; }
+    public string? Location { get; set; }            // as the workbook (and the cash-in-transit company) writes it
+    public string? Emirate { get; set; }
     public string SourceFile { get; set; } = "";
     public string ImportedBy { get; set; } = "";
     public DateTime ImportedUtc { get; set; } = DateTime.UtcNow;

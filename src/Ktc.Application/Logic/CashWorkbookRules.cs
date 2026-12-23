@@ -10,6 +10,7 @@ public record CashWorkbookAtm(string AtmId, string AtmName, CashAtmData Data);
 /// <summary>Checks the workbook rows and matches each to exactly one portal ATM by name. Pure; a row that cannot be read safely is rejected with a reason.</summary>
 public static class CashWorkbookRules
 {
+    public const string LocationCol = "Location", EmirateCol = "Emirate";
     public const string NeverCol = "Never order (Y)", AlwaysCol = "Always add (Y)", SlotCol = "Default remark";
     public const string Name = "ATM ID", Normal = "Trend: usage/day normal (AED)", Peak = "Trend: usage/day peak (AED)";
     public static readonly (int Value, string Mix, string Max)[] Notes =
@@ -18,7 +19,7 @@ public static class CashWorkbookRules
     };
     /// <summary>How ATM names are compared.</summary>
     public static string Clean(string s) => s.Replace('\u00a0', ' ').Trim().ToUpperInvariant();
-    public static IEnumerable<string> Headers => new[] { Name, SlotCol, NeverCol, AlwaysCol, Normal, Peak }.Concat(Notes.SelectMany(n => new[] { n.Mix, n.Max }));
+    public static IEnumerable<string> Headers => new[] { Name, LocationCol, EmirateCol, SlotCol, NeverCol, AlwaysCol, Normal, Peak }.Concat(Notes.SelectMany(n => new[] { n.Mix, n.Max }));
 
     public static (List<CashWorkbookAtm> Atms, CashWorkbookImportResult Result) Read(IReadOnlyList<CashWorkbookRow> rows, IReadOnlyList<(string Id, string Name)> portal, IReadOnlyList<string>? tgNames = null)
     {
@@ -65,10 +66,15 @@ public static class CashWorkbookRules
             if (never && always) errors.Add("An ATM cannot be both 'never order' and 'always add'.");
             var slot = Convert.ToString(row.Cells.GetValueOrDefault(SlotCol), CultureInfo.InvariantCulture)?.Trim();
             if (slot?.Length > 100) slot = slot[..100];
+            string? Text(string col, int max)
+            {
+                var t = Convert.ToString(row.Cells.GetValueOrDefault(col), CultureInfo.InvariantCulture)?.Replace('\u00a0', ' ').Trim();
+                return string.IsNullOrEmpty(t) ? null : t.Length > max ? t[..max] : t;
+            }
             if (errors.Count > 0) { rejected++; issues.AddRange(errors.Select(e => new CashWorkbookIssue(row.Number, name, true, e))); continue; }
             if (normal == null) { peak = null; issues.Add(new(row.Number, name, false, "No usage rate; only the note limits are imported.")); }
             atms.Add(new CashWorkbookAtm(ids![0], name, new CashAtmData((decimal?)normal, (decimal?)peak, mix, max)
-                { NeverOrder = never, AlwaysAdd = always, IsTg = tg.Contains(key), DeliverySlot = string.IsNullOrEmpty(slot) ? null : slot }));
+                { NeverOrder = never, AlwaysAdd = always, IsTg = tg.Contains(key), Location = Text(LocationCol, 200), Emirate = Text(EmirateCol, 100), DeliverySlot = string.IsNullOrEmpty(slot) ? null : slot }));
         }
         var matched = atms.Select(a => a.AtmId).ToHashSet();
         return (atms, new CashWorkbookImportResult(false, read, atms.Count, rejected, atms.Count(a => a.Data.NormalDailyAed > 0),

@@ -23,7 +23,7 @@ public static class CashWorkbookStore
             if (share is { } s) mix[value] = s;
             if (limit is { } n) max[value] = n;
         }
-        return new(p.NormalDailyAed, p.PeakDailyAed, mix, max) { NeverOrder = p.NeverOrder, AlwaysAdd = p.AlwaysAdd, IsTg = p.IsTg, DeliverySlot = p.DeliverySlot };
+        return new(p.NormalDailyAed, p.PeakDailyAed, mix, max) { NeverOrder = p.NeverOrder, AlwaysAdd = p.AlwaysAdd, IsTg = p.IsTg, DeliverySlot = p.DeliverySlot, Location = p.Location, Emirate = p.Emirate };
     }
 }
 
@@ -58,7 +58,7 @@ public class CashWorkbookImportService : ICashWorkbookImportService
             p.AtmName = a.AtmName; p.NormalDailyAed = d.NormalDailyAed; p.PeakDailyAed = d.PeakDailyAed;
             p.Mix100 = Share(100); p.Mix500 = Share(500); p.Mix1000 = Share(1000);
             p.Max100 = d.MaxFor(100); p.Max500 = d.MaxFor(500); p.Max1000 = d.MaxFor(1000);
-            p.NeverOrder = d.NeverOrder; p.AlwaysAdd = d.AlwaysAdd; p.DeliverySlot = d.DeliverySlot;
+            p.NeverOrder = d.NeverOrder; p.AlwaysAdd = d.AlwaysAdd; p.DeliverySlot = d.DeliverySlot; p.Location = d.Location; p.Emirate = d.Emirate;
             if (tg.Count > 0) p.IsTg = d.IsTg;     // an empty or missing list never clears the marks
             p.SourceFile = fileName.Length > 260 ? fileName[^260..] : fileName; p.ImportedBy = actor; p.ImportedUtc = now;
             double? Share(int v) => d.Mix.TryGetValue(v, out var s) ? s : null;
