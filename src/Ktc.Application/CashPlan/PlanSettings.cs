@@ -10,6 +10,13 @@ namespace Ktc.Application.CashPlan;
 /// </summary>
 public class ForecastingSettings
 {
+    // --- Which rule decides orders (set globally, per client or per ATM) ---
+    public string OrderRule { get; set; } = OrderRules.Planner;       // "Planner" or "Workbook"
+    public string? FillBasis { get; set; }                           // "Capacity" or "LastLoad"; empty = Capacity for the planner, LastLoad for the workbook rule
+    public WorkbookRuleSettings Workbook { get; set; } = new();
+    /// <summary>Settings that differ for one client (by client name) or one ATM (by ATM id): only the keys that change.</summary>
+    public Dictionary<string, JsonObject> Clients { get; set; } = new();
+    public Dictionary<string, JsonObject> Atms { get; set; } = new();
     // --- Rule 1: coverage ---
     public int CoverageDays { get; set; } = 2;
     public int MinVisitsPerWeek { get; set; } = 4;
@@ -53,6 +60,31 @@ public class ForecastingSettings
     public OrderSettings Orders { get; set; } = new();
 }
 
+public static class OrderRules { public const string Planner = "Planner", Workbook = "Workbook"; }
+
+/// <summary>Settings of the cash workbook's order rule. Its thresholds are the shared ones above (45%, 20%, 2 days, 75%, bundle size).</summary>
+public class WorkbookRuleSettings
+{
+    /// <summary>"Workbook" uses the imported rates (the workbook's own behaviour); "Portal" uses the portal's forecast.</summary>
+    public string Usage { get; set; } = "Workbook";
+    public string LoadModel { get; set; } = "FullSwap";              // "FullSwap" or "TopUp"
+    public int OrderDateOffsetDays { get; set; } = 1;                // order date = today + this (the workbook orders for tomorrow)
+    public List<DenominationClamp> Clamps { get; set; } = new() { new() { Denomination = 100, MinNotes = 1500, MaxNotes = 3000 } };
+    public bool RepeatLastLoadWhenNoUsage { get; set; } = true;
+    /// <summary>Delivery slot by fill %: the last band whose FromPct is at or below the rounded fill %.</summary>
+    public List<SlotBand> DeliverySlots { get; set; } = new()
+    {
+        new() { FromPct = 0, Name = "Early Morning Replenishment", Hour = 6 }, new() { FromPct = 16, Name = "7 o'clock Replenishment", Hour = 7 },
+        new() { FromPct = 18, Name = "8 o'clock Replenishment", Hour = 8 }, new() { FromPct = 20, Name = "9 o'clock Replenishment", Hour = 9 },
+        new() { FromPct = 21, Name = "10 o'clock Replenishment", Hour = 10 }, new() { FromPct = 24, Name = "11 o'clock Replenishment", Hour = 11 },
+        new() { FromPct = 28, Name = "12 o'clock Replenishment", Hour = 12 }, new() { FromPct = 31, Name = "13 o'clock Replenishment", Hour = 13 },
+        new() { FromPct = 33, Name = "14 o'clock Replenishment", Hour = 14 }, new() { FromPct = 36, Name = "15 o'clock Replenishment", Hour = 15 },
+        new() { FromPct = 38, Name = "16 o'clock Replenishment", Hour = 16 }, new() { FromPct = 41, Name = "Evening Replenishment", Hour = 18 },
+    };
+}
+public class DenominationClamp { public int Denomination { get; set; } public int MinNotes { get; set; } public int MaxNotes { get; set; } }
+public class SlotBand { public int FromPct { get; set; } public string Name { get; set; } = ""; public int Hour { get; set; } }
+
 public class DenominationRule
 {
     public int Value { get; set; }
@@ -77,6 +109,10 @@ public class PeakSettings
     public double MaxMultiplier { get; set; } = 3.0;
     public List<string> WeekendDays { get; set; } = new() { "Saturday", "Sunday" };   // UAE since 2022
     public bool AutoDetectIslamicPeriods { get; set; } = true;       // Umm al-Qura calendar, +-1 day: confirm against moon sighting
+    /// <summary>Whether a date falls in the salary window (which may wrap the month end, e.g. 25th to 10th).</summary>
+    public bool InSalaryWindow(DateOnly d) => SalaryWindowStartDay <= SalaryWindowEndDay
+        ? d.Day >= SalaryWindowStartDay && d.Day <= SalaryWindowEndDay
+        : d.Day >= SalaryWindowStartDay || d.Day <= SalaryWindowEndDay;
     public List<FixedHoliday> FixedHolidays { get; set; } = new()
     {
         new() { Name = "New Year", Month = 1, Day = 1 },
@@ -185,6 +221,14 @@ public static class SettingsMerge
             if (v is JsonObject so && target[key] is JsonObject to) Merge(to, so);
             else target[key] = v?.DeepClone();
         }
+    }
+
+    /// <summary>The settings of one ATM: global, then its client's changes, then its own.</summary>
+    public static ForecastingSettings ForAtm(ForecastingSettings s, string client, string atmId)
+    {
+        static string? Find(Dictionary<string, JsonObject> d, string key) => d.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase)).Value?.ToJsonString();
+        var c = Find(s.Clients, client); var a = Find(s.Atms, atmId);
+        return c == null && a == null ? s : Resolve(ToJson(s), c, a);
     }
 
     public static string ToJson(ForecastingSettings s) => JsonSerializer.Serialize(s, Opts);

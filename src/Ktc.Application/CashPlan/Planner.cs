@@ -29,6 +29,11 @@ public class PlanInput
     public Func<DateOnly, bool>? IsWeekend { get; init; }
     public DateTime? ForcedVisitUtc { get; init; }
     public bool ForceTrigger { get; init; }
+    /// <summary>Cash loaded last time: when set, fill % is measured against it instead of the capacity.</summary>
+    public decimal? FillBaseValue { get; init; }
+    /// <summary>Changes the planner's result for this ATM (workbook rule, permanent flags). The flag says a visit is forced.</summary>
+    public Action<AtmPlan, bool>? Rule { get; init; }
+    public bool NoSameSiteAddOn { get; init; }
 
     /// <summary>Typical ATM withdrawal profile when no ATM-specific profile exists yet (quiet at night, peaks 11-14 and 17-20).</summary>
     public static readonly double[] DefaultShape = Normalize(new double[] { 1, .5, .3, .3, .5, 1, 2, 3.5, 5, 6, 6.5, 7.5, 8, 7.5, 6.5, 6, 6.5, 7.5, 8, 7, 5.5, 4, 2.5, 1.5 });
@@ -82,6 +87,13 @@ public static class ReplenishmentPlanner
     // ---------- single ATM ----------
     public static AtmPlan PlanAtm(PlanInput inp)
     {
+        var plan = Plan(inp);
+        inp.Rule?.Invoke(plan, inp.ForceTrigger);
+        return plan;
+    }
+
+    static AtmPlan Plan(PlanInput inp)
+    {
         var s = inp.Settings;
         var tz = TimeZoneInfo.FindSystemTimeZoneById(s.TimeZoneId);
         DateTime ToLocal(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz);
@@ -112,7 +124,8 @@ public static class ReplenishmentPlanner
 
         decimal curValue = dens.Sum(d => (decimal)d.CurrentNotes * d.Denomination);
         decimal capValue = dens.Sum(d => (decimal)d.CapacityNotes * d.Denomination);
-        decimal curPct = capValue == 0 ? 0 : curValue / capValue * 100;
+        decimal fillBase = inp.FillBaseValue is > 0 ? inp.FillBaseValue.Value : capValue;
+        decimal curPct = fillBase == 0 ? 0 : curValue / fillBase * 100;
 
         // projected remaining at the end of the next local day (Rule 2)
         var endNext = today.AddDays(1).ToDateTime(new TimeOnly(23, 59, 59));
@@ -123,7 +136,7 @@ public static class ReplenishmentPlanner
             projValue += (decimal)Math.Max(0, d.CurrentNotes - used) * d.Denomination;
             consumed += (decimal)Math.Min(d.CurrentNotes, used) * d.Denomination;
         }
-        decimal projPct = capValue == 0 ? 0 : projValue / capValue * 100;
+        decimal projPct = fillBase == 0 ? 0 : projValue / fillBase * 100;
 
         // cashout time per denomination (expected demand, hourly resolution, 7 day scan)
         var denomPlans = new List<DenomPlan>();
@@ -291,13 +304,14 @@ public static class ReplenishmentPlanner
                 if (primary == null) continue;
                 foreach (var other in grp.Where(p => !p.NeedsVisit && p.AtmId != primary.AtmId && !p.IsManualOverride))
                 {
-                    if ((double)other.CurrentPct > s0.SameSiteTriggerPct) continue;
+                    var own = byId[other.AtmId];
+                    if (own.NoSameSiteAddOn || !own.Settings.SameSiteOptimizationEnabled || (double)other.CurrentPct > own.Settings.SameSiteTriggerPct) continue;
                     var addon = PlanAtm(Clone(byId[other.AtmId], primary.VisitStartUtc, true));
                     if (addon.NeedsVisit && addon.LoadAmount > 0)
                     {
                         addon.IsSameSiteAddOn = true;
                         addon.Priority = primary.Priority;
-                        addon.Comments.Add($"Same-site add-on: visiting {primary.AtmId} at this site, fill {other.CurrentPct:0}% <= {s0.SameSiteTriggerPct:0}%.");
+                        addon.Comments.Add($"Same-site add-on: visiting {primary.AtmId} at this site, fill {other.CurrentPct:0}% <= {own.Settings.SameSiteTriggerPct:0}%.");
                         plans[other.AtmId] = addon;
                     }
                 }
@@ -311,7 +325,8 @@ public static class ReplenishmentPlanner
     {
         AtmId = i.AtmId, AtmName = i.AtmName, Region = i.Region, SiteId = i.SiteId, Latitude = i.Latitude, Longitude = i.Longitude,
         Denominations = i.Denominations, WeekdayShape = i.WeekdayShape, WeekendShape = i.WeekendShape, Confidence = i.Confidence,
-        Settings = i.Settings, AsOfUtc = i.AsOfUtc, IsWeekend = i.IsWeekend, ForcedVisitUtc = visit, ForceTrigger = force
+        Settings = i.Settings, AsOfUtc = i.AsOfUtc, IsWeekend = i.IsWeekend, ForcedVisitUtc = visit, ForceTrigger = force,
+        FillBaseValue = i.FillBaseValue, Rule = i.Rule, NoSameSiteAddOn = i.NoSameSiteAddOn
     };
 
     static void ApplyOverrides(AtmPlan plan, List<OverrideInfo> ov)

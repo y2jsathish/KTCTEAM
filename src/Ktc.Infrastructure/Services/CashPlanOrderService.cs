@@ -237,6 +237,16 @@ public class CashPlanOrderService : ICashPlanOrderService
         Req(merged.PriorityHours.Count == 4 && merged.PriorityHours.Zip(merged.PriorityHours.Skip(1), (a, b) => a < b).All(x => x), "PriorityHours needs 4 ascending values");
         Req(merged.PlanningSlotsLocal.All(x => TimeOnly.TryParse(x, out _)), "PlanningSlotsLocal must be HH:mm");
         Req(merged.OperatingStartHour < merged.OperatingEndHour, "Operating hours invalid");
+        Req(merged.OrderRule is OrderRules.Planner or OrderRules.Workbook, "OrderRule must be Planner or Workbook");
+        Req(merged.FillBasis is null or "" or FillBases.LastConfirmedLoad or FillBases.CassetteCapacity, "FillBasis must be LastLoad or Capacity");
+        foreach (var (who, o) in merged.Clients.Concat(merged.Atms))
+        {
+            ForecastingSettings one;
+            try { one = SettingsMerge.Resolve(SettingsMerge.ToJson(merged), o.ToJsonString()); } catch (Exception e) { throw new OrderRuleException($"Invalid settings for {who}: {e.Message}"); }
+            Req(one.OrderRule is OrderRules.Planner or OrderRules.Workbook, $"{who}: OrderRule must be Planner or Workbook");
+            Req(one.FillBasis is null or "" or FillBases.LastConfirmedLoad or FillBases.CassetteCapacity, $"{who}: FillBasis must be LastLoad or Capacity");
+            Req(one.CoverageDays is >= 1 and <= 14 && one.TargetUtilizationPct is > 0 and <= 100 && one.CurrentFillTriggerPct is >= 0 and <= 100 && one.ProjectedRemainingTriggerPct is >= 0 and <= 100, $"{who}: cover days or a percent is out of range");
+        }
         var repo = _uow.Repo<CashPlanSetting>();
         var row = await repo.Query().FirstOrDefaultAsync(x => x.Key == CashPlanSettingsStore.Key, ct);
         if (row == null) { row = new CashPlanSetting(); await repo.AddAsync(row, ct); }

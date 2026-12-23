@@ -41,32 +41,55 @@ public class CashPlanService : ICashPlanService
 
         var hourly = (await _uow.Repo<CashHourlyUsage>().Query().AsNoTracking().Where(h => h.Day >= fromDay).ToListAsync(ct)).GroupBy(h => h.AtmId).ToDictionary(g => g.Key, g => g.ToList());
         var cal = new CalendarModel(_s.Peak);
-        var inputs = new List<PlanInput>(); int noHistory = 0;
+        var workbook = await CashWorkbookStore.LoadAsync(_uow, ct);
+        var inputs = new List<PlanInput>(); int noHistory = 0, fromWorkbook = 0;
+        var toCheck = new List<string>(); var never = new List<string>();
         foreach (var a in estate.Atms)
         {
             var units = a.Units.Where(u => u.Denomination is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit)).ToList();
             if (units.Count == 0) continue;
             meta.TryGetValue(a.AtmId, out var m);
             var region = m?.Region is { Length: > 0 } r ? r : "Default";
-            var denoms = new List<DenomInput>(); double confSum = 0; int confN = 0;
+            var denoms = new List<DenomInput>(); var states = new List<AtmDenomState>(); double confSum = 0; int confN = 0;
+            var s = SettingsMerge.ForAtm(_s, a.Client, a.AtmId);
             foreach (var g in units.GroupBy(u => (int)u.Denomination!.Value))
             {
-                if (!_s.Denominations.Any(d => d.Enabled && d.Value == g.Key)) continue;
+                if (!s.Denominations.Any(d => d.Enabled && d.Value == g.Key)) continue;
                 var series = BuildSeries(byAtm.GetValueOrDefault(a.AtmId), g.Key, today, region, cal);
                 var future = Enumerable.Range(0, 14).Select(i => cal.Flags(today.AddDays(i), region)).ToList();
                 var sf = Ensemble.Forecast(series, future, cal, _s.Peak, _s.Models);
                 if (sf.ColdStart) noHistory++;
-                denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = (int)g.Sum(u => u.Notes), CapacityNotes = (int)(_cf.CassetteCapacity * g.Count()), DailyMean = sf.Mean, Sigma = sf.Sigma });
+                var mean = sf.Mean;
+                var current = (int)g.Sum(u => u.Notes);
+                var wb = workbook.GetValueOrDefault(a.AtmId);
+                states.Add(new(g.Key, current, (int)(_cf.CassetteCapacity * g.Count()), g.All(u => u.Loaded != null) ? g.Sum(u => u.Loaded!.Value) : null, sf.Mean, !sf.ColdStart));
+                // too little history for the models: use the workbook's usage for this ATM where it has one
+                if (sf.ColdStart && wb?.NotesPerDay(g.Key, false) != null)
+                {
+                    mean = Enumerable.Range(0, 14).Select(i => wb.NotesPerDay(g.Key, s.Peak.InSalaryWindow(today.AddDays(i)))!.Value).ToArray();
+                    fromWorkbook++;
+                }
+                // the ATM's own limit when the workbook gives one (never below what it holds now)
+                var capacity = wb?.MaxFor(g.Key) is { } max ? Math.Max(max, current) : (int)(_cf.CassetteCapacity * g.Count());
+                denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = current, CapacityNotes = capacity, DailyMean = mean, Sigma = sf.Sigma });
                 confSum += (1 - Math.Min(1, sf.EnsembleWape)) * 100 * (sf.ColdStart ? 0.5 : 1); confN++;
             }
             if (denoms.Count == 0) continue;
+            var data = workbook.GetValueOrDefault(a.AtmId);
+            var rule = AtmRules.For(s, data, states, a.LastReplenishmentUtc, a.GeneratedUtc, nowUtc);
+            if (rule.Check.Count > 0) toCheck.Add($"{a.AtmName} ({string.Join("; ", rule.Check)})");
+            if (data?.NeverOrder == true) never.Add(a.AtmName);
             inputs.Add(new PlanInput
             {
+                Rule = rule.Apply, FillBaseValue = rule.FillBaseValue, ForceTrigger = rule.Forced, NoSameSiteAddOn = rule.NoSameSite,
                 AtmId = a.AtmId, AtmName = a.AtmName, Region = region, SiteId = string.IsNullOrWhiteSpace(m?.Branch) ? "" : region + "|" + m!.Branch,
-                Denominations = denoms, Settings = _s, WeekdayShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), false, cal.IsWeekend), WeekendShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), true, cal.IsWeekend), AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
+                Denominations = denoms, Settings = s, WeekdayShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), false, cal.IsWeekend), WeekendShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), true, cal.IsWeekend), AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
             });
         }
         if (inputs.Count > 0 && noHistory > 0) warnings.Add($"{noHistory} denomination series have less than {_s.Models.MinHistoryDays} usable days of snapshots: they use a plain average and low confidence. Accuracy improves as daily snapshots accumulate.");
+        if (fromWorkbook > 0) warnings.Add($"{fromWorkbook} of those series use the usage rates imported from the cash workbook.");
+        if (never.Count > 0) warnings.Add($"{never.Count} ATM(s) are marked 'never order' in the workbook: {Names(never)}.");
+        if (toCheck.Count > 0) warnings.Add($"Check {toCheck.Count} ATM(s) by hand: {Names(toCheck)}.");
         warnings.Add("ATM coordinates are not available from KTC in the portal, so trip distance and cost are not estimated; trips only group ATMs by region, site and stop limit.");
         var withHourly = inputs.Count(i => hourly.ContainsKey(i.AtmId));
         warnings.Add(withHourly == 0 ? "Hourly withdrawals are not stored yet, so cash-out times use the default daily profile (they are stored from the next recalculation)." : $"Cash-out times use each ATM's own hourly withdrawal pattern ({withHourly} of {inputs.Count} ATMs have hourly history; the others blend towards the default profile).");
@@ -81,6 +104,8 @@ public class CashPlanService : ICashPlanService
         visits = visits.Select(v => v with { TripNo = trips.FindIndex(t => t.AtmIds.Contains(v.AtmId)) + 1 }).ToList();
         return new CashPlanResult(nowUtc, inputs.Count, noHistory, visits, trips, warnings);
     }
+
+    private static string Names(List<string> n) => string.Join(", ", n.Take(10)) + (n.Count > 10 ? $" and {n.Count - 10} more" : "");
 
     private static DemandSeries BuildSeries(List<CashSnapshot>? rows, int denom, DateOnly today, string region, CalendarModel cal)
     {

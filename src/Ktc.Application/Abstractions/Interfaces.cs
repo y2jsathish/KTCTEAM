@@ -126,6 +126,13 @@ public interface IDashboardService
     Task<IReadOnlyList<GlobalSearchResult>> GlobalSearchAsync(string term, CancellationToken ct = default);
 }
 
+/// <summary>Imports per-ATM usage rates and note limits from the cash workbook. Cell values are read as saved; no macro or formula runs.</summary>
+public interface ICashWorkbookImportService
+{
+    /// <summary>commit = false only checks the file and writes nothing.</summary>
+    Task<CashWorkbookImportResult> ImportAsync(Stream workbook, string fileName, bool commit, string actor, CancellationToken ct = default);
+}
+
 /// <summary>Cash Forecasting menu (phase 1). Results are estimates, except the counts and the daily cash history.</summary>
 public interface ICashForecastService
 {
