@@ -62,6 +62,7 @@ public static class DependencyInjection
         s.AddScoped<IDashboardService, DashboardService>();
         s.AddScoped<ICashForecastService, CashForecastService>();
         s.AddScoped<ICashWorkbookImportService, CashWorkbookImportService>();
+        s.AddScoped<Ktc.Application.CashPlan.ICashLoadingService, CashLoadingService>();
         s.Configure<Ktc.Application.CashPlan.ForecastingSettings>(cfg.GetSection("CashPlan"));
         s.AddScoped<Ktc.Application.CashPlan.ICashPlanService, CashPlanService>();
         s.AddScoped<Ktc.Application.CashPlan.ICashPlanOrderService, CashPlanOrderService>();

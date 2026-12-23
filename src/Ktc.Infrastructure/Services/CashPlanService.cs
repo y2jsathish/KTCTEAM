@@ -44,6 +44,7 @@ public class CashPlanService : ICashPlanService
         var workbook = await CashWorkbookStore.LoadAsync(_uow, ct);
         var inputs = new List<PlanInput>(); int noHistory = 0, fromWorkbook = 0;
         var toCheck = new List<string>(); var never = new List<string>();
+        var baselines = await CashLoadingStore.BaselinesAsync(_uow, ct);
         foreach (var a in estate.Atms)
         {
             var units = a.Units.Where(u => u.Denomination is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit)).ToList();
@@ -76,7 +77,15 @@ public class CashPlanService : ICashPlanService
             }
             if (denoms.Count == 0) continue;
             var data = workbook.GetValueOrDefault(a.AtmId);
-            var rule = AtmRules.For(s, data, states, a.LastReplenishmentUtc, a.GeneratedUtc, nowUtc);
+            var (confirmed, unconfirmed) = LoadingRules.Baseline(baselines.GetValueOrDefault(a.AtmId), a.LastReplenishmentUtc);
+            var loadedAt = a.LastReplenishmentUtc;
+            if (confirmed != null)
+            {
+                states = states.Select(x => x with { Loaded = LoadingRules.NotesOf(confirmed, x.Denomination) }).ToList();
+                loadedAt = confirmed.LoadedUtc;
+            }
+            var rule = AtmRules.For(s, data, states, loadedAt, a.GeneratedUtc, nowUtc);
+            if (unconfirmed) rule.Check.Add("KTC shows a later replenishment than the last confirmed loading");
             if (rule.Check.Count > 0) toCheck.Add($"{a.AtmName} ({string.Join("; ", rule.Check)})");
             if (data?.NeverOrder == true) never.Add(a.AtmName);
             inputs.Add(new PlanInput

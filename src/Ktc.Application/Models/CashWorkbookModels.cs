@@ -19,4 +19,7 @@ public record CashAtmData(decimal? NormalDailyAed, decimal? PeakDailyAed, IReadO
 }
 
 public record CashWorkbookIssue(int Row, string Atm, bool Rejected, string Message);
-public record CashWorkbookImportResult(bool Saved, int RowsRead, int Matched, int Rejected, int WithRates, int PortalAtmsWithoutRow, IReadOnlyList<CashWorkbookIssue> Issues);
+public record CashWorkbookImportResult(bool Saved, int RowsRead, int Matched, int Rejected, int WithRates, int PortalAtmsWithoutRow, IReadOnlyList<CashWorkbookIssue> Issues)
+{
+    public int PendingLoadings { get; init; }
+}

@@ -247,6 +247,29 @@ public class CashAtmProfile : Entity
     public DateTime ImportedUtc { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>
+/// One physical loading of one ATM. Only a Confirmed record whose outcome is not Failed counts as the ATM's loading baseline;
+/// generating or dispatching an order never writes one. Notes are what the ATM held after the loading.
+/// </summary>
+public class CashLoading : Entity
+{
+    public string AtmId { get; set; } = "";
+    public string AtmName { get; set; } = "";
+    public DateTime LoadedUtc { get; set; }
+    public string Outcome { get; set; } = "Full";    // Full | Partial | Failed
+    public string Status { get; set; } = "Pending";  // Pending | Confirmed | Rejected
+    public string Source { get; set; } = "Manual";   // Manual | Order | KTC | Workbook
+    public int? OrderId { get; set; }
+    public int Notes100 { get; set; }
+    public int Notes500 { get; set; }
+    public int Notes1000 { get; set; }
+    public string Remarks { get; set; } = "";
+    public string CreatedBy { get; set; } = "";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedUtc { get; set; }
+}
+
 // ---------- Cash planning: stored replenishment orders, manual overrides, admin settings ----------
 
 /// <summary>A recommended replenishment order. Draft until a second person approves it; dispatch to the CIT company is a separate step.</summary>
