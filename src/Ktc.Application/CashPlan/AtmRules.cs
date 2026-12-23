@@ -43,6 +43,7 @@ public static class AtmRules
                     plan.VisitEndUtc = plan.VisitStartUtc.Value.AddHours(s.VisitWindowHours);
                     plan.Priority ??= Priority.P4;
                     plan.Comments.Add($"Workbook rule: {d.Reason}." + (d.DeliverySlot is { Length: > 0 } slot ? $" {slot}." : ""));
+                    if (d.CashLeftDays is { } left) plan.Comments.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Cash left {left:0.00} days."));
                     plan.Comments.AddRange(d.Warnings);
                 }
                 else plan.Priority = null;

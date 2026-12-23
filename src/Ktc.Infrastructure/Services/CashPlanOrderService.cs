@@ -29,10 +29,10 @@ public class CashPlanOrderService : ICashPlanOrderService
     };
 
     private readonly ICashPlanService _plan; private readonly IUnitOfWork _uow; private readonly IAuditService _audit; private readonly IDispatchGateway _gw;
-    private readonly INotificationSender _mail; private readonly ForecastingSettings _base; private readonly PortalClock _clock; private readonly ILogger<CashPlanOrderService> _log;
+    private readonly INotificationSender _mail; private readonly IDashboardService? _dash; private readonly ForecastingSettings _base; private readonly PortalClock _clock; private readonly ILogger<CashPlanOrderService> _log;
 
-    public CashPlanOrderService(ICashPlanService plan, IUnitOfWork uow, IAuditService audit, IDispatchGateway gw, INotificationSender mail, IOptions<ForecastingSettings> s, PortalClock clock, ILogger<CashPlanOrderService> log)
-    { _plan = plan; _uow = uow; _audit = audit; _gw = gw; _mail = mail; _base = s.Value; _clock = clock; _log = log; }
+    public CashPlanOrderService(ICashPlanService plan, IUnitOfWork uow, IAuditService audit, IDispatchGateway gw, INotificationSender mail, IOptions<ForecastingSettings> s, PortalClock clock, ILogger<CashPlanOrderService> log, IDashboardService? dash = null)
+    { _plan = plan; _uow = uow; _audit = audit; _gw = gw; _mail = mail; _base = s.Value; _clock = clock; _log = log; _dash = dash; }
 
     // ---------- generate ----------
     public async Task<GenerateOrderResult> GenerateAsync(string slot, string actor, CancellationToken ct = default)
@@ -147,7 +147,29 @@ public class CashPlanOrderService : ICashPlanOrderService
     public async Task<(byte[] Data, string FileName, string Mime)> ExportAsync(int id, string format, CancellationToken ct = default)
     {
         var dto = await GetAsync(id, ct) ?? throw new OrderRuleException("Order not found.");
-        return format.ToLowerInvariant() switch { "xlsx" => BuildExcel(dto), "pdf" => BuildPdf(dto), _ => throw new OrderRuleException("Format must be xlsx or pdf.") };
+        return format.ToLowerInvariant() switch { "xlsx" => BuildExcel(dto), "pdf" => BuildPdf(dto), "brinks" => await BuildBrinksAsync(dto, ct), _ => throw new OrderRuleException("Format must be xlsx, pdf or brinks.") };
+    }
+
+    private async Task<(byte[], string, string)> BuildBrinksAsync(CashPlanOrderDto o, CancellationToken ct)
+    {
+        if (o.Status is "Draft" or "Rejected" or "Cancelled") throw new OrderRuleException($"The Brinks request is made from an approved order (this one is {o.Status}).");
+        var s = await CashPlanSettingsStore.ResolveAsync(_uow, _base, ct);
+        var atms = _dash == null ? Array.Empty<Ktc.Application.Models.AtmDto>() : await _dash.GetAtmsAsync(new Ktc.Application.Models.AtmFilter(), ct);
+        var clients = atms.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First().Client);
+        var profiles = await CashWorkbookStore.LoadAsync(_uow, ct);
+        var lines = (o.Detail ?? new List<CashPlanOrderLineDto>()).Select(l =>
+        {
+            var p = profiles.GetValueOrDefault(l.AtmId);
+            var hour = _clock.ToLocal(l.VisitFromUtc).Hour;
+            var slot = s.Workbook.DeliverySlots.FirstOrDefault(x => x.Hour == hour)?.Name ?? $"{hour} o'clock Replenishment";
+            int Of(int d) => l.Loads.FirstOrDefault(x => x.Denomination == d)?.LoadNotes ?? 0;
+            var client = clients.GetValueOrDefault(l.AtmId);
+            return new BrinksLine(string.IsNullOrWhiteSpace(client) ? "Unknown client" : client, l.AtmName, p?.Location ?? l.Location, p?.Emirate ?? l.City,
+                Of(1000), Of(500), Of(100), l.CurrentPct, slot, p?.IsTg == true, BrinksRequest.Why(l.Comments), BrinksRequest.Days(l.Comments));
+        }).ToList();
+        // the order date is the day the cash is delivered
+        var date = o.Detail is { Count: > 0 } d ? _clock.ToLocal(d.Min(x => x.VisitFromUtc)).Date : o.OrderDay;
+        return (BrinksRequest.Build(date, lines), $"brinks-request-{o.Id}-{date:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
 
     private static readonly string[] Heads = { "ATM ID", "ATM", "Region", "City", "Location", "Branch", "Current %", "Forecast %", "AED100 now", "AED100 load", "AED500 now", "AED500 load", "AED1000 now", "AED1000 load", "Notes", "Amount (AED)", "Visit from (UTC)", "Visit to (UTC)", "Priority", "Trip", "Comments" };
