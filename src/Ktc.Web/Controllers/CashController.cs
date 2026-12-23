@@ -34,6 +34,24 @@ public class CashController : Controller
         return await Run(async () => Ok(await import.ImportAsync(s, Path.GetFileName(file.FileName), commit, Actor, ct)));
     }
 
+    [Audit("CashView", "Cash forecast views")]
+    public IActionResult Forecasts() => View();
+
+    [Audit("CashView", "Cash forecast accuracy")]
+    public IActionResult Accuracy() => View();
+
+    [Audit("CashView", "Cash exceptions")]
+    public IActionResult Exceptions() => View();
+
+    [HttpGet("/data/cash/views/forecast")]
+    public async Task<IActionResult> ViewForecast([FromServices] Ktc.Application.CashPlan.ICashViewsService views, CancellationToken ct) => Ok(await views.GetForecastAsync(ct));
+
+    [HttpGet("/data/cash/views/accuracy")]
+    public async Task<IActionResult> ViewAccuracy([FromServices] Ktc.Application.CashPlan.ICashViewsService views, CancellationToken ct) => Ok(await views.GetAccuracyAsync(ct));
+
+    [HttpGet("/data/cash/views/exceptions")]
+    public async Task<IActionResult> ViewExceptions([FromServices] Ktc.Application.CashPlan.ICashViewsService views, CancellationToken ct) => Ok(await views.GetExceptionsAsync(ct));
+
     [Authorize(Policy = Policies.Operator), Audit("CashView", "Cash loadings")]
     public IActionResult Loadings() => View();
 

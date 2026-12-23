@@ -65,6 +65,7 @@ public static class DependencyInjection
         s.AddScoped<Ktc.Application.CashPlan.ICashLoadingService, CashLoadingService>();
         s.Configure<Ktc.Application.CashPlan.ForecastingSettings>(cfg.GetSection("CashPlan"));
         s.AddScoped<Ktc.Application.CashPlan.ICashPlanService, CashPlanService>();
+        s.AddScoped<Ktc.Application.CashPlan.ICashViewsService, CashPlanService>();
         s.AddScoped<Ktc.Application.CashPlan.ICashPlanOrderService, CashPlanOrderService>();
         s.Configure<BrinksOptions>(cfg.GetSection(BrinksOptions.Section));
         var brinksMode = cfg.GetSection(BrinksOptions.Section)["Mode"] ?? "Off";

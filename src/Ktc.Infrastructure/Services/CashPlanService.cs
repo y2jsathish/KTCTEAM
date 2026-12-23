@@ -15,7 +15,7 @@ namespace Ktc.Infrastructure.Services;
 /// recycled deposits) or a day is missing are skipped, so demand on those days is unknown, not zero. Current notes come from the latest
 /// estate forecast. Result is a recommendation only.
 /// </summary>
-public class CashPlanService : ICashPlanService
+public partial class CashPlanService : ICashPlanService, ICashViewsService
 {
     private static readonly Regex NotDispensing = new(@"reject|retract|cash\s*-?\s*in\b|deposit|escrow", RegexOptions.IgnoreCase);
     private static readonly ForecastEnsemble Ensemble = new(new IDemandModel[] { new WeekdayProfileModel(), new HoltWintersModel(), new CalendarRidgeModel() });
@@ -26,7 +26,10 @@ public class CashPlanService : ICashPlanService
     public CashPlanService(ICashForecastService cash, IDashboardService dash, IUnitOfWork uow, IOptions<CashForecastOptions> cf, IOptions<ForecastingSettings> s, PortalClock clock)
     { _cash = cash; _dash = dash; _uow = uow; _cf = cf.Value; _base = s.Value; _clock = clock; }
 
-    public async Task<CashPlanResult> GetPlanAsync(CancellationToken ct = default)
+    public Task<CashPlanResult> GetPlanAsync(CancellationToken ct = default) => BuildAsync(14, null, ct);
+
+    /// <summary>The plan; <paramref name="details"/>, when given, also receives each ATM's forecast for <paramref name="days"/> days.</summary>
+    private async Task<CashPlanResult> BuildAsync(int days, List<ForecastDetail>? details, CancellationToken ct)
     {
         var nowUtc = DateTime.UtcNow; var today = DateOnly.FromDateTime(_clock.ToLocal(nowUtc));
         var warnings = new List<string>();
@@ -57,22 +60,25 @@ public class CashPlanService : ICashPlanService
             {
                 if (!s.Denominations.Any(d => d.Enabled && d.Value == g.Key)) continue;
                 var series = BuildSeries(byAtm.GetValueOrDefault(a.AtmId), g.Key, today, region, cal);
-                var future = Enumerable.Range(0, 14).Select(i => cal.Flags(today.AddDays(i), region)).ToList();
+                var future = Enumerable.Range(0, days).Select(i => cal.Flags(today.AddDays(i), region)).ToList();
                 var sf = Ensemble.Forecast(series, future, cal, _s.Peak, _s.Models);
                 if (sf.ColdStart) noHistory++;
                 var mean = sf.Mean;
+                var source = !sf.ColdStart ? ForecastSources.Model : mean.Any(x => x > 0) ? ForecastSources.ShortHistory : ForecastSources.None;
                 var current = (int)g.Sum(u => u.Notes);
                 var wb = workbook.GetValueOrDefault(a.AtmId);
                 states.Add(new(g.Key, current, (int)(_cf.CassetteCapacity * g.Count()), g.All(u => u.Loaded != null) ? g.Sum(u => u.Loaded!.Value) : null, sf.Mean, !sf.ColdStart));
                 // too little history for the models: use the workbook's usage for this ATM where it has one
                 if (sf.ColdStart && wb?.NotesPerDay(g.Key, false) != null)
                 {
-                    mean = Enumerable.Range(0, 14).Select(i => wb.NotesPerDay(g.Key, s.Peak.InSalaryWindow(today.AddDays(i)))!.Value).ToArray();
+                    mean = Enumerable.Range(0, days).Select(i => wb.NotesPerDay(g.Key, s.Peak.InSalaryWindow(today.AddDays(i)))!.Value).ToArray();
                     fromWorkbook++;
+                    source = ForecastSources.Workbook;
                 }
                 // the ATM's own limit when the workbook gives one (never below what it holds now)
                 var capacity = wb?.MaxFor(g.Key) is { } max ? Math.Max(max, current) : (int)(_cf.CassetteCapacity * g.Count());
                 denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = current, CapacityNotes = capacity, DailyMean = mean, Sigma = sf.Sigma });
+                details?.Add(new(a.AtmId, g.Key, source == ForecastSources.None ? null : mean, source, sf.ColdStart ? null : sf.EnsembleWape, sf.HistoryDays));
                 confSum += (1 - Math.Min(1, sf.EnsembleWape)) * 100 * (sf.ColdStart ? 0.5 : 1); confN++;
             }
             if (denoms.Count == 0) continue;
