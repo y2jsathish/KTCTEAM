@@ -12,6 +12,7 @@ namespace Ktc.Application.Logic;
 public static class CashForecastRules
 {
     public const string SourceHistory = "Daily snapshots", SourceCounters = "Dispensed since last replenishment", SourceAmounts = "Withdrawal amounts", SourceLoaded = "Loaded minus remaining", SourceNone = "No usage data";
+    public const string SourceWorkbook = "Workbook rates";
     public const string LoadedFromKtc = "KTC replenishment record", LoadedFromCounters = "Remaining + notes dispensed since reset", LoadedFromSnapshots = "Highest daily snapshot since replenishment";
     public const string StatusNotLoaded = "Not loaded", StatusOut = "Out", StatusCritical = "Critical", StatusWarning = "Warning", StatusOk = "OK", StatusUnknown = "No usage data";
     public const string Match = "Match", Differs = "Differs", NotComparable = "Not comparable";
@@ -260,11 +261,21 @@ public static class CashForecastRules
                 var total = disp.Sum(x => x.Amount ?? 0);
                 if (total > 0) { rate = (double)(i.WithdrawnPerDay.Value * ((u.Amount ?? 0) / total) / u.Value.Value); source = SourceAmounts; conf = "Very low"; }
             }
+            // 6. nothing measured yet: the workbook's usage per day for this ATM and note value, shared by the cassettes holding that value
+            var sameValue = disp.Where(x => x.Value == u.Value).ToList();
+            if (rate == null && i.Workbook?.NotesPerDay(u.Value!.Value, i.PeakDay) is { } wb)
+            {
+                var held = sameValue.Sum(x => x.Count);
+                rate = wb * (held > 0 ? (double)u.Count / held : 1.0 / sameValue.Count); source = SourceWorkbook; conf = "Very low";
+                if (rate <= 0) rate = wb / sameValue.Count;   // an empty cassette next to a full one still has usage
+            }
+            // the workbook's limit is per ATM and note value
+            long? max = i.Workbook?.MaxFor(u.Value!.Value) is { } m ? m / sameValue.Count : null;
             // KTC's newest replenishment record lists what was loaded per note value: an empty cassette whose note value it does not list was
             // never loaded (an unused cassette), so it is not "out of cash" and needs no load.
             if (ktcLoads is { Count: > 0 } && ktc == null && u.Count <= o.LowNotes)
             {
-                units.Add(new CashUnitForecast(u.Device, u.Unit, u.Type, u.Value, u.Count, u.Amount, null, SourceNone, 0, "None", null, null, StatusNotLoaded, 0, LoadedFromKtc));
+                units.Add(new CashUnitForecast(u.Device, u.Unit, u.Type, u.Value, u.Count, u.Amount, null, SourceNone, 0, "None", null, null, StatusNotLoaded, 0, LoadedFromKtc, MaxNotes: max));
                 continue;
             }
             rate = rate is { } rr ? Math.Round(rr, 1) : null;   // the stored rate, so a later Rethreshold gives the same days left
@@ -272,7 +283,7 @@ public static class CashForecastRules
             var left = DaysLeft(u.Count, low, rate, factors, i.NowLocal);
             units.Add(new CashUnitForecast(u.Device, u.Unit, u.Type, u.Value, u.Count, u.Amount, rate, source,
                 Math.Round(rateDays, 1), conf, left is { } l0 ? Math.Round(l0, 1) : null, left is { } l1 ? i.NowUtc.AddDays(l1) : null, StatusFor(u.Count, low, left),
-                loaded, loadedSource, low, LowRule(o, loaded), dispensed, check, countersBad));
+                loaded, loadedSource, low, LowRule(o, loaded), dispensed, check, countersBad, max));
         }
         string? countersNote = null;
         if (units.Any(u => u.CountersUnreliable))
@@ -288,6 +299,9 @@ public static class CashForecastRules
             warnings.Add("No usage known yet (no snapshots, counters or withdrawals), so no run-out date can be estimated.");
         if (units.Any(u => u.RateSource == SourceAmounts))
             warnings.Add("Some cassettes use the ATM's withdrawal amounts split by the cash each holds: a rough guess until notes per denomination or daily snapshots are available.");
+
+        if (units.Any(u => u.RateSource == SourceWorkbook))
+            warnings.Add("Some cassettes use the usage rates imported from the cash workbook, because the portal has not measured their usage yet.");
 
         var known = units.Where(u => u.DaysLeft.HasValue).ToList();
         var first = known.OrderBy(u => u.DaysLeft).FirstOrDefault();
@@ -336,7 +350,7 @@ public static class CashForecastRules
         var loads = units.Where(u => u.Status != StatusNotLoaded).Select(u =>
         {
             var known = u.NotesPerDay.HasValue;
-            var cap = Math.Max(o.CassetteCapacity, u.Loaded ?? 0);   // a cassette loaded above the configured capacity holds more than it
+            var cap = u.MaxNotes ?? Math.Max(o.CassetteCapacity, u.Loaded ?? 0);   // the ATM's own limit, else the default (or more if it was loaded with more)
             var expected = known ? Math.Max(0, (long)Math.Round(u.Notes - u.NotesPerDay!.Value * visit)) : u.Notes;
             var need = known ? (long)Math.Ceiling(u.NotesPerDay!.Value * o.CoverDays * (1 + o.SafetyStockPct / 100)) : u.Loaded is { } ld ? Math.Min(cap, ld) : cap;
             var target = Math.Min(cap, Math.Max(LowFor(o, u.Loaded) * 2, (long)Math.Ceiling(need / 100.0) * 100));

@@ -77,6 +77,10 @@ public class PeakSettings
     public double MaxMultiplier { get; set; } = 3.0;
     public List<string> WeekendDays { get; set; } = new() { "Saturday", "Sunday" };   // UAE since 2022
     public bool AutoDetectIslamicPeriods { get; set; } = true;       // Umm al-Qura calendar, +-1 day: confirm against moon sighting
+    /// <summary>Whether a date falls in the salary window (which may wrap the month end, e.g. 25th to 10th).</summary>
+    public bool InSalaryWindow(DateOnly d) => SalaryWindowStartDay <= SalaryWindowEndDay
+        ? d.Day >= SalaryWindowStartDay && d.Day <= SalaryWindowEndDay
+        : d.Day >= SalaryWindowStartDay || d.Day <= SalaryWindowEndDay;
     public List<FixedHoliday> FixedHolidays { get; set; } = new()
     {
         new() { Name = "New Year", Month = 1, Day = 1 },

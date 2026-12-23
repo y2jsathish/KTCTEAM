@@ -41,7 +41,8 @@ public class CashPlanService : ICashPlanService
 
         var hourly = (await _uow.Repo<CashHourlyUsage>().Query().AsNoTracking().Where(h => h.Day >= fromDay).ToListAsync(ct)).GroupBy(h => h.AtmId).ToDictionary(g => g.Key, g => g.ToList());
         var cal = new CalendarModel(_s.Peak);
-        var inputs = new List<PlanInput>(); int noHistory = 0;
+        var workbook = await CashWorkbookStore.LoadAsync(_uow, ct);
+        var inputs = new List<PlanInput>(); int noHistory = 0, fromWorkbook = 0;
         foreach (var a in estate.Atms)
         {
             var units = a.Units.Where(u => u.Denomination is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit)).ToList();
@@ -56,7 +57,18 @@ public class CashPlanService : ICashPlanService
                 var future = Enumerable.Range(0, 14).Select(i => cal.Flags(today.AddDays(i), region)).ToList();
                 var sf = Ensemble.Forecast(series, future, cal, _s.Peak, _s.Models);
                 if (sf.ColdStart) noHistory++;
-                denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = (int)g.Sum(u => u.Notes), CapacityNotes = (int)(_cf.CassetteCapacity * g.Count()), DailyMean = sf.Mean, Sigma = sf.Sigma });
+                var mean = sf.Mean;
+                var current = (int)g.Sum(u => u.Notes);
+                var wb = workbook.GetValueOrDefault(a.AtmId);
+                // too little history for the models: use the workbook's usage for this ATM where it has one
+                if (sf.ColdStart && wb?.NotesPerDay(g.Key, false) != null)
+                {
+                    mean = Enumerable.Range(0, 14).Select(i => wb.NotesPerDay(g.Key, _s.Peak.InSalaryWindow(today.AddDays(i)))!.Value).ToArray();
+                    fromWorkbook++;
+                }
+                // the ATM's own limit when the workbook gives one (never below what it holds now)
+                var capacity = wb?.MaxFor(g.Key) is { } max ? Math.Max(max, current) : (int)(_cf.CassetteCapacity * g.Count());
+                denoms.Add(new DenomInput { Denomination = g.Key, CurrentNotes = current, CapacityNotes = capacity, DailyMean = mean, Sigma = sf.Sigma });
                 confSum += (1 - Math.Min(1, sf.EnsembleWape)) * 100 * (sf.ColdStart ? 0.5 : 1); confN++;
             }
             if (denoms.Count == 0) continue;
@@ -67,6 +79,7 @@ public class CashPlanService : ICashPlanService
             });
         }
         if (inputs.Count > 0 && noHistory > 0) warnings.Add($"{noHistory} denomination series have less than {_s.Models.MinHistoryDays} usable days of snapshots: they use a plain average and low confidence. Accuracy improves as daily snapshots accumulate.");
+        if (fromWorkbook > 0) warnings.Add($"{fromWorkbook} of those series use the usage rates imported from the cash workbook.");
         warnings.Add("ATM coordinates are not available from KTC in the portal, so trip distance and cost are not estimated; trips only group ATMs by region, site and stop limit.");
         var withHourly = inputs.Count(i => hourly.ContainsKey(i.AtmId));
         warnings.Add(withHourly == 0 ? "Hourly withdrawals are not stored yet, so cash-out times use the default daily profile (they are stored from the next recalculation)." : $"Cash-out times use each ATM's own hourly withdrawal pattern ({withHourly} of {inputs.Count} ATMs have hourly history; the others blend towards the default profile).");

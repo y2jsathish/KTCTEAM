@@ -9,7 +9,7 @@ namespace Ktc.Application.Models;
 /// </summary>
 public record CashUnitForecast(string Device, string Unit, string Type, decimal? Denomination, long Notes, decimal? Amount,
     double? NotesPerDay, string RateSource, double RateDays, string Confidence, double? DaysLeft, DateTime? RunOutUtc, string Status,
-    long? Loaded = null, string? LoadedSource = null, long? LowNotes = null, string? LowRule = null, long? Dispensed = null, string? Check = null, bool CountersUnreliable = false);
+    long? Loaded = null, string? LoadedSource = null, long? LowNotes = null, string? LowRule = null, long? Dispensed = null, string? Check = null, bool CountersUnreliable = false, long? MaxNotes = null);
 
 /// <summary>Suggested load for one cassette: notes expected at the visit, notes to have after it (capped by capacity) and notes to add.</summary>
 public record CashLoadLine(string Unit, decimal? Denomination, long NotesNow, long ExpectedAtVisit, long TargetNotes, long AddNotes, bool UsageKnown);
@@ -67,4 +67,4 @@ public record AtmCashForecastDetail(AtmCashForecast Forecast, CashReconciliation
 public record CashForecastInput(string AtmId, string AtmName, string Client, DateTime NowUtc, DateTime NowLocal,
     IReadOnlyList<CashUnitLevel> Units, DateTime? LastReplenishmentUtc, IReadOnlyList<CashSnapshotPoint> History,
     IReadOnlyList<NotesByDenomination>? NotesSinceReset, DateTime? ResetUtc, decimal? WithdrawnPerDay, IReadOnlyList<CashDailyPoint> Daily,
-    IReadOnlyList<KtcLoad>? KtcLoads = null);
+    IReadOnlyList<KtcLoad>? KtcLoads = null, CashAtmData? Workbook = null, bool PeakDay = false);

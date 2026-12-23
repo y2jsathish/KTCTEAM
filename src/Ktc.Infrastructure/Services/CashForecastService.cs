@@ -26,11 +26,11 @@ public class CashForecastService : ICashForecastService
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly IKtcDataService _data; private readonly IDashboardService _dash; private readonly IUnitOfWork _uow; private readonly IHttpContextAccessor _http;
-    private readonly KtcOptions _ktc; private readonly CashForecastOptions _o; private readonly PortalClock _clock; private readonly ILogger<CashForecastService> _log;
+    private readonly KtcOptions _ktc; private readonly CashForecastOptions _o; private readonly Ktc.Application.CashPlan.ForecastingSettings _plan; private readonly PortalClock _clock; private readonly ILogger<CashForecastService> _log;
 
     public CashForecastService(IKtcDataService data, IDashboardService dash, IUnitOfWork uow, IHttpContextAccessor http, IOptions<KtcOptions> ktc,
-        IOptions<CashForecastOptions> o, PortalClock clock, ILogger<CashForecastService> log)
-    { _data = data; _dash = dash; _uow = uow; _http = http; _ktc = ktc.Value; _o = o.Value; _clock = clock; _log = log; }
+        IOptions<CashForecastOptions> o, IOptions<Ktc.Application.CashPlan.ForecastingSettings> plan, PortalClock clock, ILogger<CashForecastService> log)
+    { _data = data; _dash = dash; _uow = uow; _http = http; _ktc = ktc.Value; _o = o.Value; _plan = plan.Value; _clock = clock; _log = log; }
 
     private bool Shared => _ktc.UseMock || _ktc.ServiceAccount.Configured;
     private string Key => Shared ? "cash:forecast" : "cash:forecast:u:" + (_http.HttpContext?.User.Identity?.Name ?? "anon");
@@ -155,11 +155,14 @@ public class CashForecastService : ICashForecastService
             var useBy = usage.GroupBy(u => u.AtmId).ToDictionary(g => g.Key, g => g.Select(ToPoint).OrderBy(p => p.Day).ToList());
             var lastRep = tx.Where(t => CounterRules.IsResetType(t.Type)).GroupBy(t => t.AtmId).ToDictionary(g => g.Key, g => g.Max(t => t.TimeUtc));
 
+            var workbook = await CashWorkbookStore.LoadAsync(_uow, ct);
+            var peakDay = await IsPeakDayAsync(nowLocal, ct);
+
             var items = reads.Select(r =>
             {
                 var daily = useBy.GetValueOrDefault(r.Atm.Id) ?? new();
                 var f = CashForecastRules.Build(new CashForecastInput(r.Atm.Id, r.Atm.Name, r.Atm.Client, nowUtc, nowLocal, r.Units ?? Array.Empty<CashUnitLevel>(),
-                    LatestOf(lastRep.TryGetValue(r.Atm.Id, out var lr) ? lr : null, r.Loads?.FirstOrDefault()?.TimeUtc), snapBy.GetValueOrDefault(r.Atm.Id) ?? new(), null, null, WithdrawnPerDay(daily), daily, r.Loads), _o);
+                    LatestOf(lastRep.TryGetValue(r.Atm.Id, out var lr) ? lr : null, r.Loads?.FirstOrDefault()?.TimeUtc), snapBy.GetValueOrDefault(r.Atm.Id) ?? new(), null, null, WithdrawnPerDay(daily), daily, r.Loads, workbook.GetValueOrDefault(r.Atm.Id), peakDay), _o);
                 return r.Units == null ? f with { Warnings = r.Warnings.Concat(f.Warnings.Skip(1)).ToList() } : f;
             }).OrderBy(f => f.DaysLeft ?? double.MaxValue).ThenBy(f => f.AtmName).ToList();
 
@@ -212,7 +215,8 @@ public class CashForecastService : ICashForecastService
         else diag.Add($"Daily cash: {daily.Count} stored day(s) since {daily[0].Day:yyyy-MM-dd}.");
 
         var f = CashForecastRules.Build(new CashForecastInput(id, name, client, nowUtc, nowLocal, units, rep?.LastReplenishmentUtc, history,
-            cnt?.NotesByDenomination, cnt?.ResetSource?.StartsWith("last ", StringComparison.OrdinalIgnoreCase) == true ? cnt.LastResetUtc : null, WithdrawnPerDay(daily), daily, rep?.Loads), opt);
+            cnt?.NotesByDenomination, cnt?.ResetSource?.StartsWith("last ", StringComparison.OrdinalIgnoreCase) == true ? cnt.LastResetUtc : null, WithdrawnPerDay(daily), daily, rep?.Loads,
+            (await CashWorkbookStore.LoadAsync(_uow, ct)).GetValueOrDefault(id), await IsPeakDayAsync(nowLocal, ct)), opt);
         f = f with { Warnings = warnings.Concat(rep?.Warnings ?? Array.Empty<string>()).Concat(f.Warnings).Distinct().ToList() };
 
         // ---- reconciliation ----
@@ -238,6 +242,8 @@ public class CashForecastService : ICashForecastService
     }
 
     // ---------------- helpers ----------------
+    private async Task<bool> IsPeakDayAsync(DateTime local, CancellationToken ct) =>
+        (await CashPlanSettingsStore.ResolveAsync(_uow, _plan, ct)).Peak.InSalaryWindow(DateOnly.FromDateTime(local));
     private static DateTime? LatestOf(DateTime? a, DateTime? b) => a.HasValue && b.HasValue ? (a > b ? a : b) : a ?? b;
 
     private static CashDailyPoint ToPoint(CashDailyUsage u) => new(u.Day, u.Withdrawals, u.AmountWithdrawn, u.Deposits, u.AmountDeposited, u.Partial, u.ChequeDeposits, u.AmountChequeDeposited);

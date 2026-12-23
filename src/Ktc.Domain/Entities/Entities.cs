@@ -225,6 +225,24 @@ public class KtcStoredResponse : Entity
     public string? LastError { get; set; }
 }
 
+/// <summary>Per-ATM usage rates and note limits imported from the cash workbook (its Machines sheet). One row per KTC ATM.</summary>
+public class CashAtmProfile : Entity
+{
+    public string AtmId { get; set; } = "";          // KTC ATM id, matched from the workbook's ATM name at import
+    public string AtmName { get; set; } = "";
+    public decimal? NormalDailyAed { get; set; }
+    public decimal? PeakDailyAed { get; set; }
+    public double? Mix100 { get; set; }              // share of the withdrawn amount per note value, 0 to 1
+    public double? Mix500 { get; set; }
+    public double? Mix1000 { get; set; }
+    public int? Max100 { get; set; }                 // most notes of the value the ATM may hold; null = portal default
+    public int? Max500 { get; set; }
+    public int? Max1000 { get; set; }
+    public string SourceFile { get; set; } = "";
+    public string ImportedBy { get; set; } = "";
+    public DateTime ImportedUtc { get; set; } = DateTime.UtcNow;
+}
+
 // ---------- Cash planning: stored replenishment orders, manual overrides, admin settings ----------
 
 /// <summary>A recommended replenishment order. Draft until a second person approves it; dispatch to the CIT company is a separate step.</summary>

@@ -21,6 +21,19 @@ public class CashController : Controller
     [Audit("CashView", "Cash forecast of one ATM")]
     public IActionResult Atm(string id) { ViewBag.AtmId = id; return View(); }
 
+    [Authorize(Policy = Policies.Admin)]
+    public IActionResult Import() => View();
+
+    /// <summary>Checks (commit = false) or imports the cash workbook's per-ATM usage rates and note limits.</summary>
+    [HttpPost("/data/cash/workbook"), Authorize(Policy = Policies.Admin), RequestSizeLimit(12_000_000)]
+    public async Task<IActionResult> Workbook(IFormFile? file, bool commit, [FromServices] ICashWorkbookImportService import, CancellationToken ct)
+    {
+        if (file == null || file.Length == 0) return BadRequest(new { error = "Choose the workbook (.xlsx or .xlsm)." });
+        if (Path.GetExtension(file.FileName).ToLowerInvariant() is not (".xlsx" or ".xlsm")) return BadRequest(new { error = "Upload the workbook as .xlsx or .xlsm." });
+        await using var s = file.OpenReadStream();
+        return await Run(async () => Ok(await import.ImportAsync(s, Path.GetFileName(file.FileName), commit, Actor, ct)));
+    }
+
     /// <summary>The latest stored estate forecast (computed on first use). lowPct = low-cash threshold, % of cassette capacity (empty = configured).</summary>
     [HttpGet("/data/cash/forecast")]
     public async Task<IActionResult> Forecast(double? lowPct, CancellationToken ct)

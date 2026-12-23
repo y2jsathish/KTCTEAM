@@ -334,6 +334,71 @@ namespace Ktc.Infrastructure.Data.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("Ktc.Domain.Entities.CashAtmProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AtmId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("AtmName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ImportedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("ImportedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("Max100")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Max1000")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Max500")
+                        .HasColumnType("int");
+
+                    b.Property<double?>("Mix100")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("Mix1000")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("Mix500")
+                        .HasColumnType("float");
+
+                    b.Property<decimal?>("NormalDailyAed")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("PeakDailyAed")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("SourceFile")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AtmId")
+                        .IsUnique();
+
+                    b.ToTable("CashAtmProfiles");
+                });
+
             modelBuilder.Entity("Ktc.Domain.Entities.CashDailyUsage", b =>
                 {
                     b.Property<int>("Id")
