@@ -1,0 +1,15 @@
+@{ ViewData["Title"] = "Cash Forecasts"; }
+<div class="page-h"><h4>Cash Forecasts</h4><span class="sbadge warn">Estimates</span><span class="sub" id="gen">loading…</span><span class="ms-auto"></span>
+  <a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a></div>
+<div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> Withdrawals expected from today. Each figure says where it comes from; with little history it is the workbook rate or a plain average. A blank means there is no basis for a figure.</div>
+<div class="page-h">
+  <select id="fView" class="form-select form-select-sm w-auto" aria-label="View"><option value="daily">Daily (7 days)</option><option value="weekly">Weekly (4 weeks)</option><option value="monthly">Monthly (30 days)</option><option value="notes">By note value</option><option value="cashout">Cash-out predictions</option></select>
+  <select id="fClient" class="form-select form-select-sm w-auto" aria-label="Client"></select>
+  <select id="fEmirate" class="form-select form-select-sm w-auto" aria-label="Emirate"></select>
+  <select id="fStatus" class="form-select form-select-sm w-auto" aria-label="Cash status"></select>
+  <select id="fPriority" class="form-select form-select-sm w-auto" aria-label="Priority"></select>
+  <div class="input-group input-group-sm w-auto"><span class="input-group-text">From</span><input id="fDate" type="date" class="form-control" aria-label="Forecast date"></div>
+  <input id="fText" class="form-control form-control-sm w-auto" placeholder="ATM or location" aria-label="ATM or location"></div>
+<div class="cardx"><h6 id="chartTitle">Expected withdrawals (AED), filtered ATMs</h6><div class="chart-box"><canvas id="cTotal"></canvas></div></div>
+<div class="cardx"><div class="table-responsive"><table id="tbl" class="table table-sm w-100"><thead></thead><tbody></tbody></table></div></div>
+@section Scripts { <script src="~/js/pages/cash-views.js" asp-append-version="true"></script> }

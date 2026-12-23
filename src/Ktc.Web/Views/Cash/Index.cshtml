@@ -6,6 +6,9 @@
   <select id="fClient" class="form-select form-select-sm w-auto" aria-label="Client"><option value="">All clients</option></select>
   <select id="fStatus" class="form-select form-select-sm w-auto" aria-label="Status"><option value="">All statuses</option><option>Out</option><option>Critical</option><option>Warning</option><option>OK</option><option>No usage data</option></select>
   <a class="btn btn-sm btn-primary" href="/Cash/Plan"><i class="bi bi-truck"></i> Replenishment plan</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/Cash/Forecasts"><i class="bi bi-graph-up"></i> Forecasts</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/Cash/Accuracy"><i class="bi bi-bullseye"></i> Accuracy</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/Cash/Exceptions"><i class="bi bi-exclamation-triangle"></i> Exceptions</a>
   @if (User.IsInRole("Admin")) { <a class="btn btn-sm btn-outline-secondary" href="/Cash/Import"><i class="bi bi-upload"></i> Import workbook</a> }
   @if (isOp) { <button class="btn btn-sm btn-outline-secondary" id="recalc" title="Read every ATM's cash units now and recalculate"><i class="bi bi-arrow-clockwise"></i> Recalculate</button> }
 </div>
