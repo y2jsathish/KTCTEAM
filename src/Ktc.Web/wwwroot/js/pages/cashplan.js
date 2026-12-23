@@ -43,7 +43,22 @@
  $('oStatus').onchange=()=>orders().catch(e=>K.toast(e.message,'danger'));
  const g=$('genOrder');if(g)g.onclick=()=>act(async()=>{const r=await post('/data/cash/orders/generate',{slot:'Manual'});K.toast(r.message);},null);
  const a=$('oAdd');if(a)a.onclick=()=>act(async()=>{await post('/data/cash/overrides',{atmId:$('oAtm').value,type:$('oType').value,payloadJson:$('oPayload').value||'{}',reason:$('oReason').value,validHours:+$('oHours').value||24});$('oReason').value='';await overrides();plan();},'Override added');
- if(P.admin){K.api('/data/cash/plan-settings').then(s=>$('setJson').value=JSON.stringify(s,null,2));
-  $('setSave').onclick=async()=>{try{await post('/data/cash/plan-settings',{json:$('setJson').value},'PUT');$('setMsg').textContent='Saved. Applies to the next plan.';plan();}catch(e){$('setMsg').textContent=e.message||String(e);}};}
+ // order rule per client: edits the "clients" part of the same settings
+ async function clientRules(){
+  const [s,f]=await Promise.all([K.api('/data/cash/plan-settings'),K.api('/data/cash/forecast')]);
+  $('setJson').value=JSON.stringify(s,null,2);
+  const sel=$('crClient'),was=sel.value,names=[...new Set(f.atms.map(a=>a.client).filter(Boolean))].sort();
+  sel.innerHTML=names.map(c=>`<option>${K.esc(c)}</option>`).join('');if(names.includes(was))sel.value=was;
+  const show=()=>{const c=(s.clients||{})[sel.value]||{};$('crRule').value=c.orderRule||'';$('crBasis').value=c.fillBasis||'';$('crMsg').textContent='';};
+  sel.onchange=show;show();
+  $('crSave').onclick=async()=>{try{
+   const c=Object.assign({},(s.clients||{})[sel.value]);
+   for(const [k,v] of [['orderRule',$('crRule').value],['fillBasis',$('crBasis').value]]){if(v)c[k]=v;else delete c[k];}
+   const clients=Object.assign({},s.clients);if(Object.keys(c).length)clients[sel.value]=c;else delete clients[sel.value];
+   await post('/data/cash/plan-settings',{json:JSON.stringify(Object.assign({},s,{clients}))},'PUT');
+   await clientRules();$('crMsg').textContent='Saved.';plan();}catch(e){$('crMsg').textContent=e.message||String(e);}};
+ }
+ if(P.admin){clientRules().catch(e=>$('crMsg').textContent=e.message||String(e));
+  $('setSave').onclick=async()=>{try{await post('/data/cash/plan-settings',{json:$('setJson').value},'PUT');$('setMsg').textContent='Saved. Applies to the next plan.';await clientRules();plan();}catch(e){$('setMsg').textContent=e.message||String(e);}};}
  plan().catch(e=>$('gen').textContent='Failed: '+e.message);orders();overrides();
 })();

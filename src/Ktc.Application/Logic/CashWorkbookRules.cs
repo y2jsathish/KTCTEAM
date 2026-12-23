@@ -10,17 +10,19 @@ public record CashWorkbookAtm(string AtmId, string AtmName, CashAtmData Data);
 /// <summary>Checks the workbook rows and matches each to exactly one portal ATM by name. Pure; a row that cannot be read safely is rejected with a reason.</summary>
 public static class CashWorkbookRules
 {
+    public const string NeverCol = "Never order (Y)", AlwaysCol = "Always add (Y)", SlotCol = "Default remark";
     public const string Name = "ATM ID", Normal = "Trend: usage/day normal (AED)", Peak = "Trend: usage/day peak (AED)";
     public static readonly (int Value, string Mix, string Max)[] Notes =
     {
         (100, "Trend: mix 100", "Max 100 notes"), (500, "Trend: mix 500", "Max 500 notes"), (1000, "Trend: mix 1000", "Max 1000 notes"),
     };
-    public static IEnumerable<string> Headers => new[] { Name, Normal, Peak }.Concat(Notes.SelectMany(n => new[] { n.Mix, n.Max }));
+    public static IEnumerable<string> Headers => new[] { Name, SlotCol, NeverCol, AlwaysCol, Normal, Peak }.Concat(Notes.SelectMany(n => new[] { n.Mix, n.Max }));
 
-    public static (List<CashWorkbookAtm> Atms, CashWorkbookImportResult Result) Read(IReadOnlyList<CashWorkbookRow> rows, IReadOnlyList<(string Id, string Name)> portal)
+    public static (List<CashWorkbookAtm> Atms, CashWorkbookImportResult Result) Read(IReadOnlyList<CashWorkbookRow> rows, IReadOnlyList<(string Id, string Name)> portal, IReadOnlyList<string>? tgNames = null)
     {
         static string Clean(string s) => s.Replace('\u00a0', ' ').Trim().ToUpperInvariant();
         var byName = portal.GroupBy(p => Clean(p.Name)).ToDictionary(g => g.Key, g => g.Select(p => p.Id).Distinct().ToList());
+        var tg = (tgNames ?? Array.Empty<string>()).Select(Clean).ToHashSet();
         var atms = new List<CashWorkbookAtm>(); var issues = new List<CashWorkbookIssue>(); var seen = new HashSet<string>();
         int read = 0, rejected = 0;
         foreach (var row in rows)
@@ -52,9 +54,20 @@ public static class CashWorkbookRules
             }
             if (normal > 1_000_000_000 || peak > 1_000_000_000) errors.Add("Usage per day is implausibly large.");
             if ((normal > 0 || peak > 0) && Math.Abs(mix.Values.Sum() - 1) > 0.02) errors.Add($"The note mix adds up to {mix.Values.Sum():0.###}, not 1.");
+            bool Flag(string col)
+            {
+                var t = Convert.ToString(row.Cells.GetValueOrDefault(col), CultureInfo.InvariantCulture)?.Trim().ToUpperInvariant() ?? "";
+                if (t is not ("" or "Y" or "N")) errors.Add($"'{col}' must be Y or empty.");
+                return t == "Y";
+            }
+            var never = Flag(NeverCol); var always = Flag(AlwaysCol);
+            if (never && always) errors.Add("An ATM cannot be both 'never order' and 'always add'.");
+            var slot = Convert.ToString(row.Cells.GetValueOrDefault(SlotCol), CultureInfo.InvariantCulture)?.Trim();
+            if (slot?.Length > 100) slot = slot[..100];
             if (errors.Count > 0) { rejected++; issues.AddRange(errors.Select(e => new CashWorkbookIssue(row.Number, name, true, e))); continue; }
             if (normal == null) { peak = null; issues.Add(new(row.Number, name, false, "No usage rate; only the note limits are imported.")); }
-            atms.Add(new CashWorkbookAtm(ids![0], name, new CashAtmData((decimal?)normal, (decimal?)peak, mix, max)));
+            atms.Add(new CashWorkbookAtm(ids![0], name, new CashAtmData((decimal?)normal, (decimal?)peak, mix, max)
+                { NeverOrder = never, AlwaysAdd = always, IsTg = tg.Contains(key), DeliverySlot = string.IsNullOrEmpty(slot) ? null : slot }));
         }
         var matched = atms.Select(a => a.AtmId).ToHashSet();
         return (atms, new CashWorkbookImportResult(false, read, atms.Count, rejected, atms.Count(a => a.Data.NormalDailyAed > 0),

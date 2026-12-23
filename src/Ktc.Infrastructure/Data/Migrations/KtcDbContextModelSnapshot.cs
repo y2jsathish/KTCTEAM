@@ -342,6 +342,9 @@ namespace Ktc.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AlwaysAdd")
+                        .HasColumnType("bit");
+
                     b.Property<string>("AtmId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -352,6 +355,10 @@ namespace Ktc.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("DeliverySlot")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("ImportedBy")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -359,6 +366,9 @@ namespace Ktc.Infrastructure.Data.Migrations
 
                     b.Property<DateTime>("ImportedUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsTg")
+                        .HasColumnType("bit");
 
                     b.Property<int?>("Max100")
                         .HasColumnType("int");
@@ -377,6 +387,9 @@ namespace Ktc.Infrastructure.Data.Migrations
 
                     b.Property<double?>("Mix500")
                         .HasColumnType("float");
+
+                    b.Property<bool>("NeverOrder")
+                        .HasColumnType("bit");
 
                     b.Property<decimal?>("NormalDailyAed")
                         .HasPrecision(18, 2)

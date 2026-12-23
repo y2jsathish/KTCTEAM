@@ -3,6 +3,11 @@ namespace Ktc.Application.Models;
 /// <summary>What the cash workbook says about one ATM: usage per day in AED, its split by note value and the most notes per value.</summary>
 public record CashAtmData(decimal? NormalDailyAed, decimal? PeakDailyAed, IReadOnlyDictionary<int, double> Mix, IReadOnlyDictionary<int, int> Max)
 {
+    public bool NeverOrder { get; init; }
+    public bool AlwaysAdd { get; init; }
+    public bool IsTg { get; init; }
+    public string? DeliverySlot { get; init; }          // used when no slot follows from the fill %
+
     /// <summary>Notes of one value taken per day; the normal rate is used when there is no peak rate. Null when the workbook gives none.</summary>
     public double? NotesPerDay(decimal denomination, bool peak)
     {

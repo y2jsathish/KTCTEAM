@@ -238,6 +238,10 @@ public class CashAtmProfile : Entity
     public int? Max100 { get; set; }                 // most notes of the value the ATM may hold; null = portal default
     public int? Max500 { get; set; }
     public int? Max1000 { get; set; }
+    public bool NeverOrder { get; set; }
+    public bool AlwaysAdd { get; set; }
+    public bool IsTg { get; set; }
+    public string? DeliverySlot { get; set; }
     public string SourceFile { get; set; } = "";
     public string ImportedBy { get; set; } = "";
     public DateTime ImportedUtc { get; set; } = DateTime.UtcNow;

@@ -15,6 +15,11 @@
 </div>
 <div class="cardx"><h6>Orders <select id="oStatus" class="form-select form-select-sm d-inline-block w-auto ms-2"><option value="">All</option><option>Draft</option><option>Approved</option><option>Dispatched</option><option>Acknowledged</option><option>Completed</option><option>Rejected</option><option>Cancelled</option></select></h6>
   <div class="table-responsive"><table id="orders" class="table table-sm w-100"><thead><tr><th>#</th><th>Day</th><th>Slot</th><th>Status</th><th class="text-end">ATMs</th><th class="text-end">AED</th><th>Created by</th><th>Approved by</th><th>Reference</th><th></th></tr></thead><tbody></tbody></table></div></div>
+@if (isAdmin) { <div class="cardx"><h6>Order rule per client (admin)</h6><div class="d-flex flex-wrap gap-2 align-items-center">
+  <select id="crClient" class="form-select form-select-sm w-auto" aria-label="Client"></select>
+  <select id="crRule" class="form-select form-select-sm w-auto" aria-label="Order rule"><option value="">Same as global</option><option value="Planner">Portal planner</option><option value="Workbook">Workbook rule</option></select>
+  <select id="crBasis" class="form-select form-select-sm w-auto" aria-label="Fill measured against"><option value="">Fill: rule's usual basis</option><option value="LastLoad">Fill against last load</option><option value="Capacity">Fill against capacity</option></select>
+  <button type="button" id="crSave" class="btn btn-sm btn-primary">Save</button> <span id="crMsg" class="small"></span></div></div> }
 @if (isAdmin) { <div class="cardx"><h6>Planning rules (admin)</h6><div class="small text-muted mb-1">All thresholds, denominations, priorities, slots and order options. Changes apply to the next plan and are audited.</div>
   <textarea id="setJson" class="form-control font-monospace" rows="14" spellcheck="false"></textarea><div class="mt-2"><button id="setSave" class="btn btn-sm btn-primary">Save settings</button> <span id="setMsg" class="small ms-2"></span></div></div> }
 @section Scripts { <script>window.CASHPLAN={op:@(isOp ? "true" : "false"),admin:@(isAdmin ? "true" : "false")};</script><script src="~/js/pages/cashplan.js" asp-append-version="true"></script> }
