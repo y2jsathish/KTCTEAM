@@ -59,7 +59,7 @@ public class CashLoadingService : ICashLoadingService
             {
                 var loads = System.Text.Json.JsonSerializer.Deserialize<List<CashPlanLoad>>(line.LoadsJson, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) ?? new();
                 var swapped = LoadingRules.ReplacesCassettes(line.Comments, SettingsMerge.ForAtm(s, clients.GetValueOrDefault(line.AtmId) ?? "", line.AtmId));
-                int Of(int d) => loads.FirstOrDefault(x => x.Denomination == d) is { } x ? LoadingRules.NotesAfter(x.CurrentNotes, x.LoadNotes, swapped) : 0;
+                int Of(int d) => loads.FirstOrDefault(x => x.Denomination == d) is { } x ? LoadingRules.NotesAfter((int)x.CurrentNotes, x.LoadNotes, swapped) : 0;
                 await _uow.Repo<CashLoading>().AddAsync(new CashLoading
                 {
                     AtmId = line.AtmId, AtmName = line.AtmName, OrderId = orderId, Source = "Order", CreatedBy = actor, CreatedUtc = DateTime.UtcNow,
