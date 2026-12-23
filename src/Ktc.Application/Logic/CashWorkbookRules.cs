@@ -16,11 +16,12 @@ public static class CashWorkbookRules
     {
         (100, "Trend: mix 100", "Max 100 notes"), (500, "Trend: mix 500", "Max 500 notes"), (1000, "Trend: mix 1000", "Max 1000 notes"),
     };
+    /// <summary>How ATM names are compared.</summary>
+    public static string Clean(string s) => s.Replace('\u00a0', ' ').Trim().ToUpperInvariant();
     public static IEnumerable<string> Headers => new[] { Name, SlotCol, NeverCol, AlwaysCol, Normal, Peak }.Concat(Notes.SelectMany(n => new[] { n.Mix, n.Max }));
 
     public static (List<CashWorkbookAtm> Atms, CashWorkbookImportResult Result) Read(IReadOnlyList<CashWorkbookRow> rows, IReadOnlyList<(string Id, string Name)> portal, IReadOnlyList<string>? tgNames = null)
     {
-        static string Clean(string s) => s.Replace('\u00a0', ' ').Trim().ToUpperInvariant();
         var byName = portal.GroupBy(p => Clean(p.Name)).ToDictionary(g => g.Key, g => g.Select(p => p.Id).Distinct().ToList());
         var tg = (tgNames ?? Array.Empty<string>()).Select(Clean).ToHashSet();
         var atms = new List<CashWorkbookAtm>(); var issues = new List<CashWorkbookIssue>(); var seen = new HashSet<string>();

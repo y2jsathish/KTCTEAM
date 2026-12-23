@@ -47,6 +47,10 @@ public static class AtmRules
                 }
                 else plan.Priority = null;
             }
+            if (loadedAtUtc > positionUtc && workbookDecision == null && !forced)
+            {
+                plan.NeedsVisit = false; plan.Priority = null; plan.Comments.Add("Loaded after the last cash reading; waiting for a new one.");
+            }
             if (wb?.NeverOrder == true) { plan.NeedsVisit = false; plan.Priority = null; plan.Comments.Add("Marked 'never order' in the workbook."); }
             if (wb?.IsTg == true) plan.Comments.Add("TG machine.");
         }

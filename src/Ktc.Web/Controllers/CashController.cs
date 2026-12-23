@@ -34,6 +34,32 @@ public class CashController : Controller
         return await Run(async () => Ok(await import.ImportAsync(s, Path.GetFileName(file.FileName), commit, Actor, ct)));
     }
 
+    [Authorize(Policy = Policies.Operator), Audit("CashView", "Cash loadings")]
+    public IActionResult Loadings() => View();
+
+    // ---- physical loadings: recorded as pending, counted only once confirmed ----
+    [HttpGet("/data/cash/loadings"), Authorize(Policy = Policies.Operator)]
+    public async Task<IActionResult> LoadingList(string? status, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, int take = 300, CancellationToken ct = default) => Ok(await loadings.ListAsync(status, take, ct));
+
+    [HttpPost("/data/cash/loadings"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> AddLoading([FromBody] Ktc.Application.CashPlan.CashLoadingInput r, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.AddAsync(r, Actor, ct)));
+
+    public record ConfirmReq(Ktc.Application.CashPlan.CashLoadingInput? Corrected);
+    [HttpPost("/data/cash/loadings/{id:int}/confirm"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> ConfirmLoading(int id, [FromBody] ConfirmReq? r, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.ConfirmAsync(id, r?.Corrected, Actor, ct)));
+
+    [HttpPost("/data/cash/loadings/{id:int}/reject"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> RejectLoading(int id, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.RejectAsync(id, Actor, ct)));
+
+    [HttpPost("/data/cash/loadings/confirm-all"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> ConfirmAllLoadings(string source, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.ConfirmAllAsync(source, Actor, ct)));
+
+    [HttpPost("/data/cash/loadings/from-ktc"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> LoadingsFromKtc([FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.FromKtcAsync(Actor, ct)));
+
+    [HttpPost("/data/cash/loadings/from-order/{id:int}"), Authorize(Policy = Policies.Operator)]
+    public Task<IActionResult> LoadingsFromOrder(int id, [FromServices] Ktc.Application.CashPlan.ICashLoadingService loadings, CancellationToken ct) => Run(async () => Ok(await loadings.FromOrderAsync(id, Actor, ct)));
+
     /// <summary>The latest stored estate forecast (computed on first use). lowPct = low-cash threshold, % of cassette capacity (empty = configured).</summary>
     [HttpGet("/data/cash/forecast")]
     public async Task<IActionResult> Forecast(double? lowPct, CancellationToken ct)

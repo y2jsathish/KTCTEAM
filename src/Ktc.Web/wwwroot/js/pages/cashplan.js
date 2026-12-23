@@ -26,6 +26,7 @@
    ${P.op&&o.status==='Draft'?`<button class="btn btn-sm btn-outline-success" data-a="approve" data-id="${o.id}">Approve</button> <button class="btn btn-sm btn-outline-danger" data-a="Rejected" data-id="${o.id}">Reject</button>`:''}
    ${P.op&&o.status==='Approved'?`<button class="btn btn-sm btn-primary" data-a="dispatch" data-id="${o.id}">Dispatch</button>`:''}
    ${P.op&&(o.status==='Dispatched'||o.status==='Acknowledged')?`<button class="btn btn-sm btn-outline-success" data-a="Completed" data-id="${o.id}">Mark completed</button>`:''}
+   ${P.op&&['Approved','Dispatched','Acknowledged','Completed'].includes(o.status)?`<button class="btn btn-sm btn-outline-primary" data-loads="${o.id}" title="Add pending loading records for this order">Record loadings</button>`:''}
    ${P.op&&['Draft','Approved','Dispatched','Acknowledged'].includes(o.status)?`<button class="btn btn-sm btn-outline-danger" data-a="Cancelled" data-id="${o.id}">Cancel</button>`:''}</td></tr>`).join('')||'<tr><td colspan="10" class="text-muted">No orders.</td></tr>';
  }
  async function overrides(){
@@ -38,6 +39,7 @@
    if(a==='approve')act(()=>post(`/data/cash/orders/${id}/approve`),'Order approved');
    else if(a==='dispatch'){if(confirm('Send order '+id+' to the cash-in-transit company?'))act(()=>post(`/data/cash/orders/${id}/dispatch`),'Order dispatched');}
    else if(confirm(a+' order '+id+'?'))act(()=>post(`/data/cash/orders/${id}/status`,{status:a}),'Order '+a.toLowerCase());}
+  if(b.dataset.loads)act(async()=>{const r=await post('/data/cash/loadings/from-order/'+b.dataset.loads);K.toast(r.message);location.href='/Cash/Loadings';},null);
   if(b.dataset.rev)act(async()=>{await post('/data/cash/overrides/'+b.dataset.rev,null,'DELETE');await overrides();plan();},'Override revoked');
  });
  $('oStatus').onchange=()=>orders().catch(e=>K.toast(e.message,'danger'));

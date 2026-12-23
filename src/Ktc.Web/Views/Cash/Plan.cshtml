@@ -1,6 +1,6 @@
 @{ ViewData["Title"] = "Replenishment Plan"; bool isOp = User.IsInRole("Admin") || User.IsInRole("Operator"); bool isAdmin = User.IsInRole("Admin"); }
 <div class="page-h"><h4>Replenishment Plan</h4><span class="sbadge warn" title="Recommendations only. Orders need approval before dispatch">Recommendations</span><span class="sub" id="gen">loading…</span>
-  <span class="ms-auto"></span><a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a>
+  <span class="ms-auto"></span>@if (isOp) { <a class="btn btn-sm btn-outline-secondary" href="/Cash/Loadings"><i class="bi bi-check2-square"></i> Loading confirmation</a> }<a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a>
   @if (isOp) { <button class="btn btn-sm btn-primary" id="genOrder"><i class="bi bi-file-earmark-plus"></i> Create order from plan</button> }
 </div>
 <div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> The plan is computed from KTC cash data and forecasts (estimates). A visit is recommended when cash is projected to fall to the configured level within the cover period. Nothing is sent to the cash-in-transit company until an order is <b>approved</b> (by a second person) and <b>dispatched</b>.</div>
