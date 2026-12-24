@@ -44,12 +44,15 @@ public static class CashForecastRules
             foreach (var db in by)
             {
                 if (da.Device == db.Device || gone.Contains(da.Device) || gone.Contains(db.Device)) continue;
-                if (db.Units.Count > da.Units.Count || db.Units.Any(u => u.Count <= 0)) continue;
+                if (db.Units.Count > da.Units.Count) continue;
+                // an empty cassette reads 0 on both devices: allowed when two others still match, or when a dispenser and acceptor are both all empty
+                var filled = db.Units.Count(u => u.Count > 0);
+                if (filled < db.Units.Count && filled < 2 && !(filled == 0 && db.Units.Count > 1 && da.Units.All(u => u.Count <= 0) && Pref(da.Device) == 0 && Pref(db.Device) == 2)) continue;
                 var near = db.Units.Count > 1 && Pref(da.Device) == 0 && Pref(db.Device) == 2;
                 var pool = da.Units.ToList(); var ok = true;
                 foreach (var u in db.Units)
                 {
-                    var m = pool.Where(x => x.Value == u.Value && Math.Abs(x.Count - u.Count) <= (near ? Math.Max(20, Math.Max(x.Count, u.Count) / 50) : 0))
+                    var m = pool.Where(x => x.Value == u.Value && Math.Abs(x.Count - u.Count) <= (near && x.Count > 0 && u.Count > 0 ? Math.Max(20, Math.Max(x.Count, u.Count) / 50) : 0))
                         .OrderBy(x => Math.Abs(x.Count - u.Count)).FirstOrDefault();
                     if (m == null) { ok = false; break; }
                     pool.Remove(m);
@@ -298,7 +301,8 @@ public static class CashForecastRules
             if (loaded == null && repLocal is { } rl)
             {
                 var since = i.History.Where(h => h.Unit == u.Unit && h.Denomination == u.Value && h.Day >= rl.Date).ToList();
-                if (since.Count > 0) { loaded = Math.Max(u.Count, since.Max(h => h.Notes)); loadedSource = LoadedFromSnapshots; }
+                // only a snapshot from the replenishment day or the next one shows what was loaded; a later one is just what is left
+                if (since.Any(h => h.Day <= rl.Date.AddDays(1))) { loaded = Math.Max(u.Count, since.Max(h => h.Notes)); loadedSource = LoadedFromSnapshots; }
             }
             // 3. no counters (the estate run does not read them): loaded minus what is left, over the time since the replenishment. This is the
             //    notes dispensed since then, as the counters would give.
