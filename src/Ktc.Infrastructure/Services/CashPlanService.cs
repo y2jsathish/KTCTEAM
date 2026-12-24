@@ -97,7 +97,7 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
             if (data?.NeverOrder == true) never.Add(a.AtmName);
             inputs.Add(new PlanInput
             {
-                Rule = rule.Apply, FillBaseValue = rule.FillBaseValue, ForceTrigger = rule.Forced, NoSameSiteAddOn = rule.NoSameSite,
+                Rule = rule.Apply, FillBaseValue = rule.FillBaseValue, ForceTrigger = rule.Forced, NoSameSiteAddOn = rule.NoSameSite, NeverOrder = data?.NeverOrder == true,
                 AtmId = a.AtmId, AtmName = a.AtmName, Region = region, SiteId = string.IsNullOrWhiteSpace(m?.Branch) ? "" : region + "|" + m!.Branch,
                 Denominations = denoms, Settings = s, WeekdayShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), false, cal.IsWeekend), WeekendShape = CashPlanSettingsStore.ShapeFor(hourly.GetValueOrDefault(a.AtmId), true, cal.IsWeekend), AsOfUtc = nowUtc, Confidence = confN == 0 ? 0 : Math.Round(confSum / confN, 1), IsWeekend = d => cal.IsWeekend(d)
             });

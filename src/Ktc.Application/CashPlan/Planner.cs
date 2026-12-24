@@ -34,6 +34,8 @@ public class PlanInput
     /// <summary>Changes the planner's result for this ATM (workbook rule, permanent flags). The flag says a visit is forced.</summary>
     public Action<AtmPlan, bool>? Rule { get; init; }
     public bool NoSameSiteAddOn { get; init; }
+    /// <summary>Marked 'never order': not even suggested as a same-site hint.</summary>
+    public bool NeverOrder { get; init; }
 
     /// <summary>Typical ATM withdrawal profile when no ATM-specific profile exists yet (quiet at night, peaks 11-14 and 17-20).</summary>
     public static readonly double[] DefaultShape = Normalize(new double[] { 1, .5, .3, .3, .5, 1, 2, 3.5, 5, 6, 6.5, 7.5, 8, 7.5, 6.5, 6, 6.5, 7.5, 8, 7, 5.5, 4, 2.5, 1.5 });
@@ -305,7 +307,14 @@ public static class ReplenishmentPlanner
                 foreach (var other in grp.Where(p => !p.NeedsVisit && p.AtmId != primary.AtmId && !p.IsManualOverride))
                 {
                     var own = byId[other.AtmId];
-                    if (own.NoSameSiteAddOn || !own.Settings.SameSiteOptimizationEnabled || (double)other.CurrentPct > own.Settings.SameSiteTriggerPct) continue;
+                    if (!own.Settings.SameSiteOptimizationEnabled || (double)other.CurrentPct > own.Settings.SameSiteTriggerPct) continue;
+                    if (own.NoSameSiteAddOn)
+                    {
+                        // the workbook rule decides the order itself, so a neighbour is only pointed out
+                        if (!own.NeverOrder) primary.Comments.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                            $"Same-site hint: {(own.AtmName is { Length: > 0 } n ? n : own.AtmId)} at this site is at {other.CurrentPct:0}% and not in the order."));
+                        continue;
+                    }
                     var addon = PlanAtm(Clone(byId[other.AtmId], primary.VisitStartUtc, true));
                     if (addon.NeedsVisit && addon.LoadAmount > 0)
                     {
@@ -326,7 +335,7 @@ public static class ReplenishmentPlanner
         AtmId = i.AtmId, AtmName = i.AtmName, Region = i.Region, SiteId = i.SiteId, Latitude = i.Latitude, Longitude = i.Longitude,
         Denominations = i.Denominations, WeekdayShape = i.WeekdayShape, WeekendShape = i.WeekendShape, Confidence = i.Confidence,
         Settings = i.Settings, AsOfUtc = i.AsOfUtc, IsWeekend = i.IsWeekend, ForcedVisitUtc = visit, ForceTrigger = force,
-        FillBaseValue = i.FillBaseValue, Rule = i.Rule, NoSameSiteAddOn = i.NoSameSiteAddOn
+        FillBaseValue = i.FillBaseValue, Rule = i.Rule, NoSameSiteAddOn = i.NoSameSiteAddOn, NeverOrder = i.NeverOrder
     };
 
     static void ApplyOverrides(AtmPlan plan, List<OverrideInfo> ov)
