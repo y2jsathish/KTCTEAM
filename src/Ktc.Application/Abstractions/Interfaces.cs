@@ -28,6 +28,8 @@ public class KtcCallOptions
     public bool BypassAuth { get; set; }        // login calls
     public string? Token { get; set; }          // explicit token override
     public TimeSpan? CacheFor { get; set; }
+    /// <summary>A slow read the page can do without: one longer attempt, and a timeout does not open the breaker for every other call.</summary>
+    public bool Optional { get; set; }
 }
 
 public interface IKtcApiClient

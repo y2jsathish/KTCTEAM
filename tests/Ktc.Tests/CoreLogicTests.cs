@@ -381,6 +381,39 @@ public class BreakerTests
         }
         Assert.Equal(6, h.Calls);   // no retries, and the breaker never opened
     }
+
+    private sealed class Slow : HttpMessageHandler
+    {
+        public int Calls; public TimeSpan Delay;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        { Interlocked.Increment(ref Calls); await Task.Delay(Delay, ct); return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[]") }; }
+    }
+
+    [Fact]
+    public async Task Optional_slow_reads_get_longer_once_and_never_open_the_breaker()
+    {
+        var h = new Slow { Delay = TimeSpan.FromSeconds(1.5) };
+        var opt = new Ktc.Application.Options.KtcOptions { UseMock = true, BaseUrl = "https://ktc.test/", TimeoutSeconds = 1, SlowReadTimeoutSeconds = 3, BreakerFailures = 1, RetryCount = 2 };
+        var s = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(s);
+        Microsoft.Extensions.DependencyInjection.MemoryCacheServiceCollectionExtensions.AddMemoryCache(s);
+        Microsoft.Extensions.DependencyInjection.HttpServiceCollectionExtensions.AddHttpContextAccessor(s);
+        Microsoft.Extensions.DependencyInjection.DataProtectionServiceCollectionExtensions.AddDataProtection(s);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(s, Microsoft.Extensions.Options.Options.Create(opt));
+        s.AddKtcHttp(opt);
+        Microsoft.Extensions.DependencyInjection.HttpClientBuilderExtensions.ConfigurePrimaryHttpMessageHandler(
+            Microsoft.Extensions.DependencyInjection.HttpClientFactoryServiceCollectionExtensions.AddHttpClient<Ktc.Application.Abstractions.IKtcApiClient, KtcApiClient>(s), () => h);
+        using var sp = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(s);
+        var api = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Ktc.Application.Abstractions.IKtcApiClient>(sp);
+        var optional = new Ktc.Application.Abstractions.KtcCallOptions { Optional = true };
+
+        Assert.True((await api.SendAsync(HttpMethod.Post, "api/v1/Client/1/ReplenishmentsByTimeRange", "{}", optional)).Success);   // slower than TimeoutSeconds
+
+        h.Delay = TimeSpan.FromSeconds(10); h.Calls = 0;
+        Assert.Equal(504, (await api.SendAsync(HttpMethod.Post, "api/v1/Client/1/ReplenishmentsByTimeRange", "{}", optional)).StatusCode);
+        Assert.Equal(1, h.Calls);   // not retried
+        Assert.Null(KtcHttpRegistration.BreakerOpenUntilUtc);
+    }
 }
 
 public class ClientIdTests

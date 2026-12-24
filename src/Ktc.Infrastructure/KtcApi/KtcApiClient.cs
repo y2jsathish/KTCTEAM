@@ -16,6 +16,7 @@ namespace Ktc.Infrastructure.KtcApi;
 public static class KtcRequestKeys
 {
     public static readonly HttpRequestOptionsKey<bool> Idempotent = new("ktc.idempotent");
+    public static readonly HttpRequestOptionsKey<bool> Optional = new("ktc.optional");
 }
 
 /// <summary>Reusable KTC service layer: token injection, 401 re-auth, retry/breaker/timeout (via the HttpClient pipeline), logging, caching.</summary>
@@ -98,7 +99,8 @@ public class KtcApiClient : IKtcApiClient
         {
             using var req = new HttpRequestMessage(method, url.TrimStart('/'));
             if (token != null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            req.Options.Set(KtcRequestKeys.Idempotent, options.Idempotent || method == HttpMethod.Get);
+            req.Options.Set(KtcRequestKeys.Idempotent, !options.Optional && (options.Idempotent || method == HttpMethod.Get));
+            req.Options.Set(KtcRequestKeys.Optional, options.Optional);
             if (body != null)
             {
                 var json = body is string s ? s : JsonSerializer.Serialize(body);

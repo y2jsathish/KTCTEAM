@@ -24,7 +24,7 @@ public static class KtcHttpRegistration
         void Base(IHttpClientBuilder b) => b.ConfigureHttpClient(c =>
         {
             c.BaseAddress = new Uri(opt.BaseUrl.EndsWith('/') ? opt.BaseUrl : opt.BaseUrl + "/");
-            c.Timeout = TimeSpan.FromSeconds(Math.Max(60, opt.TimeoutSeconds * (opt.RetryCount + 2)));
+            c.Timeout = TimeSpan.FromSeconds(Math.Max(Math.Max(60, opt.SlowReadTimeoutSeconds + 5), opt.TimeoutSeconds * (opt.RetryCount + 2)));
             c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         });
 
@@ -39,8 +39,12 @@ public static class KtcHttpRegistration
         var data = services.AddHttpClient<IKtcApiClient, KtcApiClient>(); Base(data);
         data.AddHttpMessageHandler<ApiHealthHandler>();
         data.AddPolicyHandler((sp, req) => RetryPolicy(opt, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Ktc.Retry"), req));
-        data.AddPolicyHandler((sp, _) => BreakerPolicy(opt, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Ktc.Breaker")));
-        data.AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(opt.TimeoutSeconds), TimeoutStrategy.Optimistic));
+        // Optional slow reads skip the breaker, so their timeouts cannot pause every other call; while it is open they wait like the rest.
+        data.AddPolicyHandler((sp, req) => IsOptional(req) && !(BreakerOpenUntilUtc > DateTime.UtcNow)
+            ? Policy.NoOpAsync<HttpResponseMessage>()
+            : BreakerPolicy(opt, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Ktc.Breaker")));
+        data.AddPolicyHandler((_, req) => Policy.TimeoutAsync<HttpResponseMessage>(
+            TimeSpan.FromSeconds(IsOptional(req) ? Math.Max(opt.TimeoutSeconds, opt.SlowReadTimeoutSeconds) : opt.TimeoutSeconds), TimeoutStrategy.Optimistic));
         data.AddHttpMessageHandler<KtcRedirectHandler>();     // innermost: follows same-host redirects without losing the Bearer header
         data.ConfigurePrimaryHttpMessageHandler(() => Primary(opt));
 
@@ -53,6 +57,8 @@ public static class KtcHttpRegistration
         }).ConfigurePrimaryHttpMessageHandler(() => Primary(opt));
         return services;
     }
+
+    private static bool IsOptional(HttpRequestMessage req) => req.Options.TryGetValue(KtcRequestKeys.Optional, out var o) && o;
 
     private static HttpMessageHandler Primary(KtcOptions opt) => opt.UseMock
         ? new MockKtcHttpHandler()
@@ -76,7 +82,7 @@ public static class KtcHttpRegistration
             .OrResult(r => (int)r.StatusCode is 429 or 502 or 503 or 504)
             .WaitAndRetryAsync(opt.RetryCount,
                 attempt => TimeSpan.FromMilliseconds(250 * Math.Pow(2, attempt)) + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 200)),
-                (outcome, delay, attempt, _) => log.LogWarning("KTC retry {Attempt} in {Delay}ms: {Reason}", attempt, (int)delay.TotalMilliseconds,
+                (outcome, delay, attempt, _) => log.LogWarning("KTC retry {Attempt} of {Path} in {Delay}ms: {Reason}", attempt, req.RequestUri?.AbsolutePath, (int)delay.TotalMilliseconds,
                     outcome.Exception?.Message ?? outcome.Result.StatusCode.ToString()));
     }
 
