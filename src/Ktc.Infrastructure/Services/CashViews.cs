@@ -95,7 +95,7 @@ public partial class CashPlanService
             if (a.CountersNote != null) Add("Warning", "Counters unreliable", a.CountersNote);
             if (a.StaleReading != null) Add("Warning", "Stale cash reading", a.StaleReading);
             if (a.ForeignCash != null) Add("Info", "Other currency", a.ForeignCash);
-            if (profiles.Count > 0 && !profiles.ContainsKey(a.AtmId)) Add("Info", "Not in the workbook", "No workbook row is matched to this ATM, so it has no imported limits or rates.");
+            if (profiles.Count > 0 && !profiles.ContainsKey(a.AtmId)) Add("Info", "No ATM settings", "This ATM has no note limits or order marks set, so the portal defaults apply.");
             if (LoadingRules.Baseline(baselines.GetValueOrDefault(a.AtmId), a.LastReplenishmentUtc).Unconfirmed)
                 Add("Warning", "Unconfirmed replenishment", "KTC shows a later replenishment than the last confirmed loading.");
         }
