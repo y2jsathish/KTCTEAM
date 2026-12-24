@@ -692,7 +692,7 @@ public class KtcDataService : IKtcDataService
         foreach (var i in order)
         {
             sent = Body(i);
-            last = await _api.SendAsync(HttpMethod.Post, url, sent, new KtcCallOptions { Idempotent = true }, ct);
+            last = await _api.SendAsync(HttpMethod.Post, url, sent, new KtcCallOptions { Optional = true }, ct);
             if (IsDateFailure(last)) continue;
             if (last.Success) { if (_rangeBody != i) _log.LogInformation("KTC ReplenishmentsByTimeRange accepts the body {Body}", sent); _rangeBody = i; }
             break;
@@ -702,7 +702,7 @@ public class KtcDataService : IKtcDataService
         {
             var f = KtcDateFormats.Current(_opt);
             sent = $"?start={KtcDateFormats.Raw(from, f, _opt.QueryTimeZone)}&end={KtcDateFormats.Raw(to, f, _opt.QueryTimeZone)}";
-            var p = await _api.SendAsync(HttpMethod.Post, $"{url}?start={KtcDateFormats.Format(from, f, _opt.QueryTimeZone)}&end={KtcDateFormats.Format(to, f, _opt.QueryTimeZone)}", "{}", new KtcCallOptions { Idempotent = true }, ct);
+            var p = await _api.SendAsync(HttpMethod.Post, $"{url}?start={KtcDateFormats.Format(from, f, _opt.QueryTimeZone)}&end={KtcDateFormats.Format(to, f, _opt.QueryTimeZone)}", "{}", new KtcCallOptions { Optional = true }, ct);
             if (!IsDateFailure(p)) last = p;
         }
         return last is { Success: true } ok ? new RouteTry(ok.Json, null, sent) : new RouteTry(null, last?.Error ?? "no answer", sent);

@@ -10,6 +10,8 @@ public class KtcOptions
      public string[] AuthModes { get; set; } = { "DOMAIN","INTERNAL" };
     public int DefaultTokenLifetimeMinutes { get; set; } = 20;
     public int TimeoutSeconds { get; set; } = 15;
+    /// <summary>Time allowed for slow optional reads (ReplenishmentsByTimeRange), which are tried once.</summary>
+    public int SlowReadTimeoutSeconds { get; set; } = 45;
     public int RetryCount { get; set; } = 3;
     public int BreakerFailures { get; set; } = 5;
     public int BreakerBreakSeconds { get; set; } = 30;
