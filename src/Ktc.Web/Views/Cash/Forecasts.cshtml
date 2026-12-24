@@ -1,7 +1,7 @@
 @{ ViewData["Title"] = "Cash Forecasts"; }
 <div class="page-h"><h4>Cash Forecasts</h4><span class="sbadge warn">Estimates</span><span class="sub" id="gen">loading…</span><span class="ms-auto"></span>
   <a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a></div>
-<div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> Withdrawals expected from today. Each figure says where it comes from; with little history it is the workbook rate or a plain average. A blank means there is no basis for a figure.</div>
+<div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> Withdrawals expected from today. Each figure says where it comes from; with little history it is a plain average. A blank means there is no basis for a figure.</div>
 <div class="page-h">
   <select id="fView" class="form-select form-select-sm w-auto" aria-label="View"><option value="daily">Daily (7 days)</option><option value="weekly">Weekly (4 weeks)</option><option value="monthly">Monthly (30 days)</option><option value="notes">By note value</option><option value="cashout">Cash-out predictions</option></select>
   <select id="fClient" class="form-select form-select-sm w-auto" aria-label="Client"></select>
