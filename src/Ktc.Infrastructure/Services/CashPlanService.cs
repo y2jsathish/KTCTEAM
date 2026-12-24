@@ -125,7 +125,7 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
 
     private static DemandSeries BuildSeries(List<CashSnapshot>? rows, int denom, DateOnly today, string region, CalendarModel cal)
     {
-        var perDay = (rows ?? new()).Where(r => (int)r.Denomination! == denom).GroupBy(r => DateOnly.FromDateTime(r.Day)).ToDictionary(g => g.Key, g => g.Sum(r => r.Notes));
+        var perDay = (rows ?? new()).Where(r => (int)r.Denomination! == denom).GroupBy(r => DateOnly.FromDateTime(r.Day)).ToDictionary(g => g.Key, g => g.GroupBy(r => r.Unit).ToDictionary(u => u.Key, u => u.Sum(r => r.Notes)));
         if (perDay.Count == 0) return new DemandSeries { Start = today.AddDays(-1), Values = new double[1], Valid = new bool[1], Flags = new[] { cal.Flags(today.AddDays(-1), region) } };
         var start = perDay.Keys.Min(); int n = today.DayNumber - start.DayNumber;
         var y = new double[n]; var valid = new bool[n]; var flags = new DayFlags[n];
@@ -133,7 +133,11 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
         {
             var d = start.AddDays(i); flags[i] = cal.Flags(d, region);
             // demand of day d = notes at the start of d minus notes at the start of d+1 (snapshots are taken late in the day, so the day-d snapshot is its end)
-            if (perDay.TryGetValue(d.AddDays(-1), out var before) && perDay.TryGetValue(d, out var after) && after <= before) { y[i] = before - after; valid[i] = true; }
+            // only units stored on both days are compared, so a unit that appears or disappears is not read as cash taken out
+            if (!perDay.TryGetValue(d.AddDays(-1), out var b) || !perDay.TryGetValue(d, out var a)) continue;
+            var both = b.Keys.Where(a.ContainsKey).ToList();
+            long before = both.Sum(k => b[k]), after = both.Sum(k => a[k]);
+            if (both.Count > 0 && after <= before) { y[i] = before - after; valid[i] = true; }
         }
         return new DemandSeries { Start = start, Values = y, Valid = valid, Flags = flags };
     }

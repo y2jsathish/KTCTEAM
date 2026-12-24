@@ -25,6 +25,41 @@ public static class CashForecastRules
     /// <summary>A cash unit customers are paid from: it has a note value and is not a reject / retract / cash-in unit.</summary>
     public static bool IsDispensing(CashUnitLevel u) => u.Value is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit);
 
+    /// <summary>
+    /// The dispensing units with each physical cassette once. KTC can list one cassette under several components:
+    /// (1) empty copies: every unit of a device reads 0 while another device holds cash under the same unit numbers and note values;
+    /// (2) mirrors: every unit of a device matches a unit of another with the same note value and non-zero count (unit numbers may
+    /// differ). Between a dispenser and an acceptor / recycler the counts may be a little apart (read at different moments).
+    /// The Cash Dispenser is kept (else a device that is not an acceptor/recycler, else the first).
+    /// </summary>
+    public static (List<CashUnitLevel> Units, List<CashUnitLevel> Mirrors, List<CashUnitLevel> Empty) OncePerCassette(IReadOnlyList<CashUnitLevel> units)
+    {
+        static int Pref(string d) => Regex.IsMatch(d, "dispens", RegexOptions.IgnoreCase) ? 0 : Regex.IsMatch(d, "accept|recycl", RegexOptions.IgnoreCase) ? 2 : 1;
+        var by = units.GroupBy(u => u.Device).OrderBy(g => Pref(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => (Device: g.Key, Units: g.ToList())).ToList();
+        var empty = by.Where(d => d.Units.All(u => u.Count <= 0) && by.Any(o => o.Device != d.Device && o.Units.Any(x => x.Count > 0)
+            && d.Units.All(u => o.Units.Any(x => x.Unit == u.Unit && x.Value == u.Value)))).ToList();
+        by = by.Except(empty).ToList();
+        var mirrors = new List<CashUnitLevel>(); var gone = new HashSet<string>();
+        foreach (var da in by)
+            foreach (var db in by)
+            {
+                if (da.Device == db.Device || gone.Contains(da.Device) || gone.Contains(db.Device)) continue;
+                if (db.Units.Count > da.Units.Count || db.Units.Any(u => u.Count <= 0)) continue;
+                var near = db.Units.Count > 1 && Pref(da.Device) == 0 && Pref(db.Device) == 2;
+                var pool = da.Units.ToList(); var ok = true;
+                foreach (var u in db.Units)
+                {
+                    var m = pool.Where(x => x.Value == u.Value && Math.Abs(x.Count - u.Count) <= (near ? Math.Max(20, Math.Max(x.Count, u.Count) / 50) : 0))
+                        .OrderBy(x => Math.Abs(x.Count - u.Count)).FirstOrDefault();
+                    if (m == null) { ok = false; break; }
+                    pool.Remove(m);
+                }
+                if (ok) { gone.Add(db.Device); mirrors.AddRange(db.Units); }
+            }
+        var drop = mirrors.Concat(empty.SelectMany(d => d.Units)).ToList();
+        return (units.Where(u => !drop.Contains(u)).ToList(), mirrors, empty.SelectMany(d => d.Units).ToList());
+    }
+
     /// <summary>True only when KTC names a 3-letter currency that is not <paramref name="currency"/>; an unnamed or unreadable one is not treated as foreign.</summary>
     public static bool IsForeign(string? named, string currency) =>
         named is { Length: 3 } && named.All(char.IsAsciiLetter) && !named.Equals(currency, StringComparison.OrdinalIgnoreCase);
@@ -168,27 +203,14 @@ public static class CashForecastRules
             stale = $"KTC's newest cash reading is from {at:yyyy-MM-dd HH:mm} UTC, more than {o.StaleReadingHours} hours old, so the balance may not be current.";
             warnings.Add(stale);
         }
-        // the same cassettes reported by two components (e.g. Component 7 units 4-6 and Component 6 units 8-10 on one ATM): every dispensing
-        // unit of one device has a unit on the other device with the same note value and the same non-zero count (unit numbers may differ).
-        // The cash is counted once, from the Cash Dispenser (else a device that is not an acceptor/recycler, else the first).
-        var dropped = new List<CashUnitLevel>();
-        var devices = disp.Select(u => u.Device).Distinct().ToList();
-        var gone = new HashSet<string>();
-        static int Pref(string d) => Regex.IsMatch(d, "dispens", RegexOptions.IgnoreCase) ? 0 : Regex.IsMatch(d, "accept|recycl", RegexOptions.IgnoreCase) ? 2 : 1;
-        foreach (var da in devices.OrderBy(Pref).ThenBy(d => d, StringComparer.Ordinal))
-            foreach (var db in devices.OrderBy(Pref).ThenBy(d => d, StringComparer.Ordinal))
-            {
-                if (da == db || gone.Contains(da) || gone.Contains(db)) continue;
-                var ua = disp.Where(u => u.Device == da).ToList(); var ub = disp.Where(u => u.Device == db).ToList();
-                // db is a mirror of da when each of its units matches a distinct unit of da; da is kept (it sorts first by preference)
-                if (ub.Count > ua.Count || ub.Count == 0 || ub.Any(u => u.Count <= 0)) continue;
-                var pool = ua.ToList(); var ok = true;
-                foreach (var u in ub) { var m = pool.FirstOrDefault(x => x.Value == u.Value && x.Count == u.Count); if (m == null) { ok = false; break; } pool.Remove(m); }
-                if (ok) { gone.Add(db); dropped.AddRange(ub); }
-            }
+        // one physical cassette may be reported by more than one component: counted once, see OncePerCassette
+        var once = OncePerCassette(disp);
+        var dropped = once.Mirrors;
+        disp = once.Units;
+        if (once.Empty.Count > 0)
+            warnings.Add($"{once.Empty.Count} empty cash unit(s) on {string.Join(", ", once.Empty.Select(d => d.Device).Distinct())} are ignored: the same unit numbers and note values hold cash on another device.");
         if (dropped.Count > 0)
         {
-            disp = disp.Where(u => !dropped.Contains(u)).ToList();
             warnings.Add($"{dropped.Count} cassette reading(s) reported by two devices with the same note value and count were counted once (the same cassettes under another component) ({string.Join(", ", dropped.Select(d => $"{d.Unit}{Den(d.Value)} on {d.Device}"))} ignored in favour of the other device).");
         }
         if (i.Units.Count == 0) warnings.Add("KTC returned no cash units for this ATM, so there is nothing to forecast.");
@@ -437,7 +459,7 @@ public static class CashForecastRules
     public static CashReconciliation Reconcile(IReadOnlyList<CashUnitLevel> units, IReadOnlyList<NotesByDenomination>? app, DateTime? appResetUtc,
         EjCounterReport? ej, DateTime? ejReportUtc, DateTime? ejLastClearedUtc, long? xfsDispensedTotal, TimeSpan tolerance)
     {
-        var disp = units.Where(IsDispensing).ToList();
+        var disp = OncePerCassette(units.Where(IsDispensing).ToList()).Units;
         var xfsTime = disp.Select(u => u.UpdatedUtc).Where(t => t.HasValue).DefaultIfEmpty().Max();
         var appVals = app?.Where(a => a.Value is > 0).ToList() ?? new();
         var ejTypes = ej?.Types.Where(t => t.Denomination is > 0).ToList() ?? new();

@@ -86,11 +86,16 @@ public partial class CashPlanService
         var since = from.AddDays(-1);
         var notes = (await _uow.Repo<CashSnapshot>().Query().AsNoTracking().Where(x => x.Day >= since && x.Day < today && x.Denomination != null).ToListAsync(ct))
             .Where(x => !NotDispensing.IsMatch(x.UnitType ?? "") && !NotDispensing.IsMatch(x.Unit))
-            .GroupBy(x => (x.AtmId, Denomination: (int)x.Denomination!.Value, x.Day)).ToDictionary(g => g.Key, g => g.Sum(x => x.Notes));
-        var seen = history.Select(h => notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay.AddDays(-1)), out var before)
-                && notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay), out var after) && after <= before   // a rise is a loading: the day says nothing
-            ? (h.AtmId, h.TargetDay, Ok: true, Forecast: (decimal)h.Notes * h.Denomination, Actual: (decimal)(before - after) * h.Denomination)
-            : (h.AtmId, h.TargetDay, Ok: false, Forecast: 0m, Actual: 0m)).Where(x => x.Ok);
+            .GroupBy(x => (x.AtmId, Denomination: (int)x.Denomination!.Value, x.Day)).ToDictionary(g => g.Key, g => g.GroupBy(x => x.Unit).ToDictionary(u => u.Key, u => u.Sum(x => x.Notes)));
+        // only units stored on both days are compared; a rise is a loading, so that day says nothing
+        var seen = history.Select(h =>
+        {
+            if (!notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay.AddDays(-1)), out var b) || !notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay), out var a))
+                return (h.AtmId, h.TargetDay, Ok: false, Forecast: 0m, Actual: 0m);
+            var both = b.Keys.Where(a.ContainsKey).ToList();
+            long before = both.Sum(k => b[k]), after = both.Sum(k => a[k]);
+            return (h.AtmId, h.TargetDay, Ok: both.Count > 0 && after <= before, Forecast: (decimal)h.Notes * h.Denomination, Actual: (decimal)(before - after) * h.Denomination);
+        }).Where(x => x.Ok);
         return seen.GroupBy(x => x.AtmId).ToDictionary(g => g.Key,
             g => ViewRules.Score(g.GroupBy(x => x.TargetDay).Select(d => (d.Sum(x => x.Forecast), d.Sum(x => x.Actual))).ToList()));
     }

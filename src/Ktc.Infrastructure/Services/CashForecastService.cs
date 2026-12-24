@@ -335,11 +335,18 @@ public class CashForecastService : ICashForecastService
             var repo = _uow.Repo<CashSnapshot>();
             var existing = (await repo.Query().Where(s => s.Day == today && ids.Contains(s.AtmId)).ToListAsync(ct)).ToDictionary(s => (s.AtmId, s.Unit));
             foreach (var (atmId, atmName, units) in list)
-                foreach (var u in units.Where(u => CashForecastRules.IsDispensing(u) && !CashForecastRules.IsForeign(u.Currency, _o.Currency)).GroupBy(u => u.Unit).Select(g => g.First()))
                 {
+                    var kept = CashForecastRules.OncePerCassette(units.Where(u => CashForecastRules.IsDispensing(u) && !CashForecastRules.IsForeign(u.Currency, _o.Currency)).ToList())
+                        .Units.GroupBy(u => u.Unit).Select(g => g.First()).ToList();
+                    // a unit stored earlier today that is now known to be a copy must not stay in today's snapshot
+                    foreach (var extra in existing.Where(e => e.Key.AtmId == atmId && kept.Count > 0 && kept.All(k => k.Unit != e.Key.Unit)).ToList())
+                    { repo.Remove(extra.Value); existing.Remove(extra.Key); }
+                    foreach (var u in kept)
+                    {
                     if (!existing.TryGetValue((atmId, u.Unit), out var row)) { row = new CashSnapshot { AtmId = atmId, Day = today, Unit = u.Unit }; await repo.AddAsync(row, ct); existing[(atmId, u.Unit)] = row; }
                     else repo.Update(row);
                     row.AtmName = atmName; row.UnitType = u.Type; row.Denomination = u.Value; row.Notes = u.Count; row.CapturedUtc = nowUtc;
+                    }
                 }
             await _uow.SaveChangesAsync(ct);
         }
