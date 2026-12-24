@@ -1,0 +1,23 @@
+@{ ViewData["Title"] = "ATM cash settings"; }
+<div class="page-h"><h4>ATM cash settings</h4><span class="ms-auto"></span><a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a></div>
+<div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> Choose an ATM to edit. An empty note limit means the portal default. Balances, usage and loadings come from KTC and are not edited here.
+  A later workbook import replaces these values for the ATMs in that file.</div>
+<div class="cardx d-none" id="edit">
+  <h6 id="eName"></h6>
+  <div class="row g-2 small">
+    <div class="col-12 d-flex flex-wrap gap-3">
+      <label><input type="checkbox" class="form-check-input" id="eNever"> Never order</label>
+      <label><input type="checkbox" class="form-check-input" id="eAlways"> Always add</label>
+      <label><input type="checkbox" class="form-check-input" id="eTg"> TG machine</label>
+    </div>
+    <label class="col-6 col-md-2">Max 100 notes<input type="number" min="0" max="100000" class="form-control form-control-sm" id="e100"></label>
+    <label class="col-6 col-md-2">Max 500 notes<input type="number" min="0" max="100000" class="form-control form-control-sm" id="e500"></label>
+    <label class="col-6 col-md-2">Max 1000 notes<input type="number" min="0" max="100000" class="form-control form-control-sm" id="e1000"></label>
+    <label class="col-12 col-md-2">Delivery slot<input maxlength="100" class="form-control form-control-sm" id="eSlot"></label>
+    <label class="col-12 col-md-2">Location<input maxlength="200" class="form-control form-control-sm" id="eLoc"></label>
+    <label class="col-12 col-md-2">Emirate<input maxlength="100" class="form-control form-control-sm" id="eEm"></label>
+  </div>
+  <div class="mt-2"><button type="button" class="btn btn-sm btn-primary" id="eSave">Save</button> <button type="button" class="btn btn-sm btn-outline-secondary" id="eCancel">Cancel</button></div>
+</div>
+<div class="cardx"><div class="table-responsive"><table id="tbl" class="table table-sm w-100"><thead><tr><th>ATM</th><th>Client</th><th>Marks</th><th class="text-end">Max 100</th><th class="text-end">Max 500</th><th class="text-end">Max 1000</th><th>Delivery slot</th><th>Location</th><th>Emirate</th><th>Updated by</th><th></th></tr></thead><tbody></tbody></table></div></div>
+@section Scripts { <script src="~/js/pages/cash-atm-settings.js" asp-append-version="true"></script> }

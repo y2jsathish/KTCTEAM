@@ -1,4 +1,5 @@
 using Ktc.Application.Abstractions;
+using Ktc.Application.Models;
 using Ktc.Web.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,17 @@ public class CashController : Controller
         await using var s = file.OpenReadStream();
         return await Run(async () => Ok(await import.ImportAsync(s, Path.GetFileName(file.FileName), commit, Actor, ct)));
     }
+
+    [Authorize(Policy = Policies.Admin)]
+    public IActionResult AtmSettings() => View();
+
+    [HttpGet("/data/cash/atm-settings"), Authorize(Policy = Policies.Admin)]
+    public Task<IActionResult> AtmSettingsList([FromServices] ICashAtmSettingsService settings, CancellationToken ct) => Run(async () => Ok(await settings.ListAsync(ct)));
+
+    [HttpPost("/data/cash/atm-settings/{id}"), Authorize(Policy = Policies.Admin)]
+    public Task<IActionResult> AtmSettingsSave(string id, [FromBody] Ktc.Application.Models.CashAtmSettingsInput? input, [FromServices] ICashAtmSettingsService settings, CancellationToken ct) =>
+        input == null ? Task.FromResult<IActionResult>(BadRequest(new { error = "Invalid request body." }))
+                      : Run(async () => { await settings.SaveAsync(id, input, Actor, ct); return Ok(new { saved = true }); });
 
     [Audit("CashView", "Cash forecast views")]
     public IActionResult Forecasts() => View();
