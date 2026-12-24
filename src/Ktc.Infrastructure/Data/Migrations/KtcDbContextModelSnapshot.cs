@@ -483,6 +483,49 @@ namespace Ktc.Infrastructure.Data.Migrations
                     b.ToTable("CashDailyUsages");
                 });
 
+            modelBuilder.Entity("Ktc.Domain.Entities.CashForecastHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AtmId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CapturedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Denomination")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ForecastDay")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double>("Notes")
+                        .HasColumnType("float");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("TargetDay")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetDay");
+
+                    b.HasIndex("ForecastDay", "AtmId", "Denomination", "TargetDay")
+                        .IsUnique();
+
+                    b.ToTable("CashForecastHistories");
+                });
+
             modelBuilder.Entity("Ktc.Domain.Entities.CashHourlyUsage", b =>
                 {
                     b.Property<int>("Id")

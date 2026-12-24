@@ -31,6 +31,7 @@ public class KtcDbContext : DbContext
     public DbSet<CashPlanSetting> CashPlanSettings => Set<CashPlanSetting>();
     public DbSet<CashAtmProfile> CashAtmProfiles => Set<CashAtmProfile>();
     public DbSet<CashLoading> CashLoadings => Set<CashLoading>();
+    public DbSet<CashForecastHistory> CashForecastHistories => Set<CashForecastHistory>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -131,6 +132,7 @@ public class KtcDbContext : DbContext
         });
         b.Entity<CashAtmProfile>(e => { e.HasIndex(x => x.AtmId).IsUnique(); e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.SourceFile).HasMaxLength(260); e.Property(x => x.DeliverySlot).HasMaxLength(100); e.Property(x => x.Location).HasMaxLength(200); e.Property(x => x.Emirate).HasMaxLength(100); e.Property(x => x.ImportedBy).HasMaxLength(200); e.Property(x => x.NormalDailyAed).HasPrecision(18, 2); e.Property(x => x.PeakDailyAed).HasPrecision(18, 2); });
         b.Entity<CashLoading>(e => { e.HasIndex(x => new { x.AtmId, x.Status, x.LoadedUtc }); e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.AtmName).HasMaxLength(200); e.Property(x => x.Outcome).HasMaxLength(20); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Source).HasMaxLength(20); e.Property(x => x.Remarks).HasMaxLength(500); e.Property(x => x.CreatedBy).HasMaxLength(200); e.Property(x => x.DecidedBy).HasMaxLength(200); });
+        b.Entity<CashForecastHistory>(e => { e.HasIndex(x => new { x.ForecastDay, x.AtmId, x.Denomination, x.TargetDay }).IsUnique(); e.HasIndex(x => x.TargetDay); e.Property(x => x.AtmId).HasMaxLength(100); e.Property(x => x.Source).HasMaxLength(50); });
         b.Entity<CashPlanSetting>(e => { e.HasIndex(x => x.Key).IsUnique(); e.Property(x => x.Key).HasMaxLength(50); e.Property(x => x.UpdatedBy).HasMaxLength(200); });
     }
 }

@@ -108,6 +108,9 @@ public class CashController : Controller
         if (Bad(lowPct) is { } e) return BadRequest(new { error = e });
         // not tied to the request: leaving the page must not cancel the KTC reads half way
         var f = await _cash.RunAsync("by " + (User.Identity?.Name ?? "user"), CancellationToken.None);
+        // keeping the history must not fail the recalculation that was asked for
+        try { await HttpContext.RequestServices.GetRequiredService<Ktc.Application.CashPlan.ICashViewsService>().RecordForecastAsync(CancellationToken.None); }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not record the forecast history"); }
         await _audit.LogAsync("CashForecast", "Recalculate", null, $"{f.Atms.Count} ATMs");
         return Ok(await _cash.GetEstateAsync(lowPct, ct));
     }

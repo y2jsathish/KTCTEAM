@@ -54,6 +54,47 @@ public partial class CashPlanService
         }));
     }
 
+    private const int HistoryHorizon = 7;
+
+    public async Task<int> RecordForecastAsync(CancellationToken ct = default)
+    {
+        var nowUtc = DateTime.UtcNow; var today = _clock.ToLocal(nowUtc).Date;
+        var repo = _uow.Repo<CashForecastHistory>();
+        // the first forecast of the day is the one kept: a later run must not rewrite it with what has happened since
+        if (await repo.Query().AnyAsync(h => h.ForecastDay == today, ct)) return 0;
+        var details = new List<ForecastDetail>();
+        await BuildAsync(HistoryHorizon + 1, details, ct);
+        var rows = details.Where(d => d.DailyNotes != null).DistinctBy(d => (d.AtmId, d.Denomination))
+            .SelectMany(d => Enumerable.Range(1, Math.Min(HistoryHorizon, d.DailyNotes!.Length - 1)).Select(i => new CashForecastHistory
+            {
+                ForecastDay = today, TargetDay = today.AddDays(i), AtmId = d.AtmId, Denomination = d.Denomination,
+                Notes = d.DailyNotes![i], Source = d.Source, CapturedUtc = nowUtc,
+            })).ToList();
+        foreach (var r in rows) await repo.AddAsync(r, ct);
+        var cut = today.AddDays(-Math.Max(30, _cf.RetentionDays));
+        foreach (var old in await repo.Query().Where(h => h.ForecastDay < cut).Take(20000).ToListAsync(ct)) repo.Remove(old);
+        await _uow.SaveChangesAsync(ct);
+        return rows.Count;
+    }
+
+    /// <summary>Error of the forecasts made the day before, in AED, against the fall between that day's cash snapshots.</summary>
+    private async Task<Dictionary<string, ErrorScore>> RecordedScoresAsync(DateTime from, DateTime today, CancellationToken ct)
+    {
+        var history = (await _uow.Repo<CashForecastHistory>().Query().AsNoTracking().Where(h => h.TargetDay >= from && h.TargetDay < today).ToListAsync(ct))
+            .Where(h => h.TargetDay == h.ForecastDay.AddDays(1)).ToList();
+        if (history.Count == 0) return new();
+        var since = from.AddDays(-1);
+        var notes = (await _uow.Repo<CashSnapshot>().Query().AsNoTracking().Where(x => x.Day >= since && x.Day < today && x.Denomination != null).ToListAsync(ct))
+            .Where(x => !NotDispensing.IsMatch(x.UnitType ?? "") && !NotDispensing.IsMatch(x.Unit))
+            .GroupBy(x => (x.AtmId, Denomination: (int)x.Denomination!.Value, x.Day)).ToDictionary(g => g.Key, g => g.Sum(x => x.Notes));
+        var seen = history.Select(h => notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay.AddDays(-1)), out var before)
+                && notes.TryGetValue((h.AtmId, h.Denomination, h.TargetDay), out var after) && after <= before   // a rise is a loading: the day says nothing
+            ? (h.AtmId, h.TargetDay, Ok: true, Forecast: (decimal)h.Notes * h.Denomination, Actual: (decimal)(before - after) * h.Denomination)
+            : (h.AtmId, h.TargetDay, Ok: false, Forecast: 0m, Actual: 0m)).Where(x => x.Ok);
+        return seen.GroupBy(x => x.AtmId).ToDictionary(g => g.Key,
+            g => ViewRules.Score(g.GroupBy(x => x.TargetDay).Select(d => (d.Sum(x => x.Forecast), d.Sum(x => x.Actual))).ToList()));
+    }
+
     public async Task<AccuracyView> GetAccuracyAsync(CancellationToken ct = default)
     {
         var details = new List<ForecastDetail>();
@@ -64,6 +105,7 @@ public partial class CashPlanService
         var profiles = await CashWorkbookStore.LoadAsync(_uow, ct);
         var estate = await _cash.GetEstateAsync(null, ct);
         var byAtm = details.ToLookup(d => d.AtmId);
+        var recorded = await RecordedScoresAsync(from, today, ct);
         var rows = estate.Atms.Select(a =>
         {
             ErrorScore? workbook = null;
@@ -73,7 +115,7 @@ public partial class CashPlanService
             var model = byAtm[a.AtmId].Where(d => d.Wape != null).ToList();
             return new AccuracyRow(a.AtmId, a.AtmName, a.Client, workbook,
                 model.Count == 0 ? null : model.Sum(d => d.Wape!.Value * d.Denomination) / model.Sum(d => d.Denomination),
-                byAtm[a.AtmId].Select(d => d.HistoryDays).DefaultIfEmpty().Max());
+                byAtm[a.AtmId].Select(d => d.HistoryDays).DefaultIfEmpty().Max(), recorded.GetValueOrDefault(a.AtmId));
         }).ToList();
         return new AccuracyView(nowUtc, AccuracyWindow, rows);
     }

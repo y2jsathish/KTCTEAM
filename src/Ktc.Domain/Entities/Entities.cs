@@ -225,6 +225,18 @@ public class KtcStoredResponse : Entity
     public string? LastError { get; set; }
 }
 
+/// <summary>What was forecast for one ATM and note value, kept as made so it can be scored once the day has passed.</summary>
+public class CashForecastHistory : Entity
+{
+    public DateTime ForecastDay { get; set; }        // portal-local day the forecast was made
+    public DateTime TargetDay { get; set; }          // portal-local day it is for, always later
+    public string AtmId { get; set; } = "";
+    public int Denomination { get; set; }
+    public double Notes { get; set; }                // notes expected to be taken that day
+    public string Source { get; set; } = "";
+    public DateTime CapturedUtc { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Per-ATM usage rates and note limits imported from the cash workbook (its Machines sheet). One row per KTC ATM.</summary>
 public class CashAtmProfile : Entity
 {
