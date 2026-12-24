@@ -93,6 +93,8 @@ public partial class CashPlanService
             if (a.Units.Count == 0) Add("Warning", "No cash reading", "KTC returned no cash units, so there is no forecast.");
             else if (a.Status == CashForecastRules.StatusUnknown) Add("Warning", "No usage data", "No run-out date can be estimated.");
             if (a.CountersNote != null) Add("Warning", "Counters unreliable", a.CountersNote);
+            if (a.StaleReading != null) Add("Warning", "Stale cash reading", a.StaleReading);
+            if (a.ForeignCash != null) Add("Info", "Other currency", a.ForeignCash);
             if (profiles.Count > 0 && !profiles.ContainsKey(a.AtmId)) Add("Info", "Not in the workbook", "No workbook row is matched to this ATM, so it has no imported limits or rates.");
             if (LoadingRules.Baseline(baselines.GetValueOrDefault(a.AtmId), a.LastReplenishmentUtc).Unconfirmed)
                 Add("Warning", "Unconfirmed replenishment", "KTC shows a later replenishment than the last confirmed loading.");

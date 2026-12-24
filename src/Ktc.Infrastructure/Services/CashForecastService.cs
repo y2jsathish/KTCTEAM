@@ -221,7 +221,7 @@ public class CashForecastService : ICashForecastService
             {
                 var lookback = Math.Clamp(_ktc.CounterLookbackDays, 1, 31);
                 var tx = await _data.SearchTransactionsAsync(new TransactionQuery(AtmId: id, From: _clock.LocalDateToUtc(today.AddDays(-lookback)), To: nowUtc), ct);
-                daily = CashForecastRules.Daily(tx.Where(t => t.AtmId == id), _clock.ToLocal, today);
+                daily = CashForecastRules.Daily(tx.Where(t => t.AtmId == id), _clock.ToLocal, today, _o.Currency);
                 diag.Add($"Daily cash: no stored history for this ATM yet, so the last {lookback} days of transactions were used ({daily.Count} day(s) with cash).");
             }
             catch (Exception ex) { warnings.Add("Transactions: " + ex.Message); }
@@ -287,7 +287,7 @@ public class CashForecastService : ICashForecastService
             foreach (var g in tx.Where(t => t.AtmId.Length > 0).GroupBy(t => t.AtmId))
             {
                 var atm = byAtm.GetValueOrDefault(g.Key);
-                foreach (var d in CashForecastRules.Daily(g, _clock.ToLocal, today).Where(d => d.Day >= fromDay))
+                foreach (var d in CashForecastRules.Daily(g, _clock.ToLocal, today, _o.Currency).Where(d => d.Day >= fromDay))
                 {
                     if (!existing.TryGetValue((g.Key, d.Day), out var row))
                     {
@@ -314,7 +314,7 @@ public class CashForecastService : ICashForecastService
             var repo = _uow.Repo<CashHourlyUsage>();
             var existing = (await repo.Query().Where(h => h.Day >= fromDay).ToListAsync(ct)).ToDictionary(h => (h.AtmId, h.Day, h.Hour));
             foreach (var g in tx.Where(t => t.AtmId.Length > 0).GroupBy(t => t.AtmId))
-                foreach (var h in CashForecastRules.Hourly(g, _clock.ToLocal).Where(h => h.Day >= fromDay))
+                foreach (var h in CashForecastRules.Hourly(g, _clock.ToLocal, _o.Currency).Where(h => h.Day >= fromDay))
                 {
                     if (!existing.TryGetValue((g.Key, h.Day, h.Hour), out var row)) { row = new CashHourlyUsage { AtmId = g.Key, Day = h.Day, Hour = h.Hour }; await repo.AddAsync(row, ct); }
                     else repo.Update(row);
@@ -335,7 +335,7 @@ public class CashForecastService : ICashForecastService
             var repo = _uow.Repo<CashSnapshot>();
             var existing = (await repo.Query().Where(s => s.Day == today && ids.Contains(s.AtmId)).ToListAsync(ct)).ToDictionary(s => (s.AtmId, s.Unit));
             foreach (var (atmId, atmName, units) in list)
-                foreach (var u in units.Where(CashForecastRules.IsDispensing).GroupBy(u => u.Unit).Select(g => g.First()))
+                foreach (var u in units.Where(u => CashForecastRules.IsDispensing(u) && !CashForecastRules.IsForeign(u.Currency, _o.Currency)).GroupBy(u => u.Unit).Select(g => g.First()))
                 {
                     if (!existing.TryGetValue((atmId, u.Unit), out var row)) { row = new CashSnapshot { AtmId = atmId, Day = today, Unit = u.Unit }; await repo.AddAsync(row, ct); existing[(atmId, u.Unit)] = row; }
                     else repo.Update(row);
