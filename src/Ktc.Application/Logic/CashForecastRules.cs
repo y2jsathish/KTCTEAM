@@ -301,8 +301,9 @@ public static class CashForecastRules
             if (loaded == null && repLocal is { } rl)
             {
                 var since = i.History.Where(h => h.Unit == u.Unit && h.Denomination == u.Value && h.Day >= rl.Date).ToList();
-                // only a snapshot from the replenishment day or the next one shows what was loaded; a later one is just what is left
-                if (since.Any(h => h.Day <= rl.Date.AddDays(1))) { loaded = Math.Max(u.Count, since.Max(h => h.Notes)); loadedSource = LoadedFromSnapshots; }
+                // only a snapshot from the replenishment day or the next one, holding more than now, says something about the load: a later one,
+                // or the reading just taken, is only what is left
+                if (since.Any(h => h.Day <= rl.Date.AddDays(1) && h.Notes > u.Count)) { loaded = Math.Max(u.Count, since.Max(h => h.Notes)); loadedSource = LoadedFromSnapshots; }
             }
             // 3. no counters (the estate run does not read them): loaded minus what is left, over the time since the replenishment. This is the
             //    notes dispensed since then, as the counters would give.

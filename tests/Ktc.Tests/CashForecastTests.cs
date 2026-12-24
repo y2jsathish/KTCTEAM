@@ -285,6 +285,13 @@ public class CashForecastTests
     }
 
     [Fact]
+    public void The_reading_just_taken_is_not_the_loaded_count()
+    {
+        var input = In(new[] { U("1", 1000, 1, "Dispense") }, new[] { S(0, "1", 1000, 1) }) with { LastReplenishmentUtc = Now.AddHours(-2) };
+        Assert.Null(CashForecastRules.Build(input, O).Units[0].Loaded);
+    }
+
+    [Fact]
     public void Loaded_falls_back_to_the_highest_snapshot_since_the_replenishment_and_gives_a_rate()
     {
         var input = In(new[] { U("1", 100, 1200, "Dispense") }, new[] { S(-3, "1", 100, 500), S(-2, "1", 100, 2000), S(-1, "1", 100, 1600) }) with { LastReplenishmentUtc = Now.AddDays(-2.5) };
