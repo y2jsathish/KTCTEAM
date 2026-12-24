@@ -550,4 +550,21 @@ public class CashForecastTests
         var h = CashForecastRules.Build(In(new[] { L("A", "1", 100, 2435), L("A", "2", 500, 1000), L("B", "1", 100, 2435), L("B", "2", 500, 1100) }), O);
         Assert.Equal(4, h.Units.Count);
     }
+    [Fact]
+    public void RecyclerListedUnderFourComponentsIsCountedOnce()
+    {
+        static CashUnitLevel L(string dev, string unit, decimal v, long n) => new(dev, unit, "Type 5", "OK", v, n, Now);
+        // ADB07009 as KTC sent it: empty copies on the DN_ devices, and the acceptor read a moment apart from the dispenser
+        var f = CashForecastRules.Build(In(new[] {
+            L("Cash Dispenser", "4", 100, 1795), L("Cash Dispenser", "5", 500, 216), L("Cash Dispenser", "6", 1000, 282),
+            L("Cash Dispenser (DN_CdmRm4V)", "4", 100, 0), L("Cash Dispenser (DN_CdmRm4V)", "5", 500, 0), L("Cash Dispenser (DN_CdmRm4V)", "6", 1000, 0),
+            L("Cash Acceptor", "8", 100, 1797), L("Cash Acceptor", "9", 500, 216), L("Cash Acceptor", "10", 1000, 282),
+            L("Cash Acceptor (DN_CimRm4V)", "8", 100, 0), L("Cash Acceptor (DN_CimRm4V)", "9", 500, 0), L("Cash Acceptor (DN_CimRm4V)", "10", 1000, 0) }), O);
+        Assert.Equal(new[] { "4", "5", "6" }, f.Units.Select(u => u.Unit).OrderBy(u => u));
+        Assert.Equal(569_500m, f.CashAmount);
+        Assert.NotEqual(CashForecastRules.StatusOut, f.Status);
+        // an empty cassette of a single device stays empty
+        var g = CashForecastRules.Build(In(new[] { L("Cash Dispenser", "4", 100, 0), L("Cash Dispenser", "5", 500, 216) }), O);
+        Assert.Equal(2, g.Units.Count);
+    }
 }
