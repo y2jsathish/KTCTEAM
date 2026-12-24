@@ -29,8 +29,10 @@ public class CashForecastService : ICashForecastService
     private readonly KtcOptions _ktc; private readonly CashForecastOptions _o; private readonly Ktc.Application.CashPlan.ForecastingSettings _plan; private readonly PortalClock _clock; private readonly ILogger<CashForecastService> _log;
 
     public CashForecastService(IKtcDataService data, IDashboardService dash, IUnitOfWork uow, IHttpContextAccessor http, IOptions<KtcOptions> ktc,
-        IOptions<CashForecastOptions> o, IOptions<Ktc.Application.CashPlan.ForecastingSettings> plan, PortalClock clock, ILogger<CashForecastService> log)
-    { _data = data; _dash = dash; _uow = uow; _http = http; _ktc = ktc.Value; _o = o.Value; _plan = plan.Value; _clock = clock; _log = log; }
+        IOptions<CashForecastOptions> o, IOptions<Ktc.Application.CashPlan.ForecastingSettings> plan, PortalClock clock, ILogger<CashForecastService> log, IOptions<PortalOptions>? portal = null)
+    { _data = data; _dash = dash; _uow = uow; _http = http; _ktc = ktc.Value; _o = o.Value; _plan = plan.Value; _clock = clock; _log = log; _portal = portal?.Value; }
+
+    private readonly PortalOptions? _portal;
 
     private bool Shared => _ktc.UseMock || _ktc.ServiceAccount.Configured;
     private string Key => Shared ? "cash:forecast" : "cash:forecast:u:" + (_http.HttpContext?.User.Identity?.Name ?? "anon");
@@ -56,7 +58,17 @@ public class CashForecastService : ICashForecastService
             }
             finally { Gate.Release(); }
         }
-        return WithThreshold(f, lowPct);
+        var shown = WithThreshold(f, lowPct);
+        // said on every read, not stored with the run: without scheduled runs the figures only change when someone recalculates
+        return SchedulingOff() is { } off ? shown with { Warnings = shown.Warnings.Prepend(off).ToList() } : shown;
+    }
+
+    private string? SchedulingOff()
+    {
+        var why = !Shared ? "no KTC service account is configured (Ktc:ServiceAccount)"
+            : _portal is { EnableBackgroundJobs: false } ? "background jobs are switched off (Portal:EnableBackgroundJobs)"
+            : !_o.EnableSnapshotJob ? "the daily snapshot job is switched off (CashForecast:EnableSnapshotJob)" : null;
+        return why == null ? null : $"Scheduled forecasting is off: {why}. Daily history builds up only when someone recalculates.";
     }
 
     /// <summary>The estate forecast for a low-cash threshold of <paramref name="lowPct"/> percent of cassette capacity (null = CashForecast:LowNotes).</summary>
@@ -156,13 +168,15 @@ public class CashForecastService : ICashForecastService
             var lastRep = tx.Where(t => CounterRules.IsResetType(t.Type)).GroupBy(t => t.AtmId).ToDictionary(g => g.Key, g => g.Max(t => t.TimeUtc));
 
             var workbook = await CashWorkbookStore.LoadAsync(_uow, ct);
-            var peakDay = await IsPeakDayAsync(nowLocal, ct);
+            var settings = await CashPlanSettingsStore.ResolveAsync(_uow, _plan, ct);
+            var peakDay = settings.Peak.InSalaryWindow(DateOnly.FromDateTime(nowLocal));
 
             var items = reads.Select(r =>
             {
                 var daily = useBy.GetValueOrDefault(r.Atm.Id) ?? new();
                 var f = CashForecastRules.Build(new CashForecastInput(r.Atm.Id, r.Atm.Name, r.Atm.Client, nowUtc, nowLocal, r.Units ?? Array.Empty<CashUnitLevel>(),
-                    LatestOf(lastRep.TryGetValue(r.Atm.Id, out var lr) ? lr : null, r.Loads?.FirstOrDefault()?.TimeUtc), snapBy.GetValueOrDefault(r.Atm.Id) ?? new(), null, null, WithdrawnPerDay(daily), daily, r.Loads, workbook.GetValueOrDefault(r.Atm.Id), peakDay), _o);
+                    LatestOf(lastRep.TryGetValue(r.Atm.Id, out var lr) ? lr : null, r.Loads?.FirstOrDefault()?.TimeUtc), snapBy.GetValueOrDefault(r.Atm.Id) ?? new(), null, null, WithdrawnPerDay(daily), daily, r.Loads,
+                    workbook.GetValueOrDefault(r.Atm.Id)?.ForUsage(Ktc.Application.CashPlan.SettingsMerge.ForAtm(settings, r.Atm.Client, r.Atm.Id).Workbook.Usage), peakDay), _o);
                 return r.Units == null ? f with { Warnings = r.Warnings.Concat(f.Warnings.Skip(1)).ToList() } : f;
             }).OrderBy(f => f.DaysLeft ?? double.MaxValue).ThenBy(f => f.AtmName).ToList();
 
@@ -216,7 +230,8 @@ public class CashForecastService : ICashForecastService
 
         var f = CashForecastRules.Build(new CashForecastInput(id, name, client, nowUtc, nowLocal, units, rep?.LastReplenishmentUtc, history,
             cnt?.NotesByDenomination, cnt?.ResetSource?.StartsWith("last ", StringComparison.OrdinalIgnoreCase) == true ? cnt.LastResetUtc : null, WithdrawnPerDay(daily), daily, rep?.Loads,
-            (await CashWorkbookStore.LoadAsync(_uow, ct)).GetValueOrDefault(id), await IsPeakDayAsync(nowLocal, ct)), opt);
+            (await CashWorkbookStore.LoadAsync(_uow, ct)).GetValueOrDefault(id)?.ForUsage(Ktc.Application.CashPlan.SettingsMerge.ForAtm(await CashPlanSettingsStore.ResolveAsync(_uow, _plan, ct), client, id).Workbook.Usage),
+            await IsPeakDayAsync(nowLocal, ct)), opt);
         f = f with { Warnings = warnings.Concat(rep?.Warnings ?? Array.Empty<string>()).Concat(f.Warnings).Distinct().ToList() };
 
         // ---- reconciliation ----

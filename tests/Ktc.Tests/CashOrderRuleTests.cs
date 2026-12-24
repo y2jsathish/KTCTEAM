@@ -9,7 +9,8 @@ public class CashOrderRuleTests
     private static readonly DateTime Now = new(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);   // order date 16 Dec, not a peak day
     private static readonly CashAtmData Data = new(200_000m, 300_000m, new Dictionary<int, double> { [100] = 0.2, [500] = 0.8 }, new Dictionary<int, int> { [100] = 3000, [500] = 2000 });
 
-    private static ForecastingSettings Workbook() => new() { OrderRule = OrderRules.Workbook };
+    // these cases follow the workbook's own arithmetic, so they opt in to its rates
+    private static ForecastingSettings Workbook() => new() { OrderRule = OrderRules.Workbook, Workbook = new() { Usage = "Workbook" } };
 
     private static AtmPlan Plan(ForecastingSettings s, CashAtmData? wb, int notes100, int notes500, long? loaded100 = 3000, long? loaded500 = 2000)
     {
@@ -24,6 +25,17 @@ public class CashOrderRuleTests
             AtmId = "1", Settings = s, AsOfUtc = Now, Rule = rule.Apply, FillBaseValue = rule.FillBaseValue, ForceTrigger = rule.Forced,
             Denominations = states.Select(d => new DenomInput { Denomination = d.Denomination, CurrentNotes = d.Current, CapacityNotes = d.Capacity, DailyMean = d.DailyNotes }).ToList(),
         });
+    }
+
+    [Fact]
+    public void By_default_imported_rates_and_mix_do_not_feed_forecasts_but_limits_and_marks_stay()
+    {
+        Assert.Equal("Portal", new ForecastingSettings().Workbook.Usage);
+        var kept = (Data with { NeverOrder = true }).ForUsage(new ForecastingSettings().Workbook.Usage);
+        Assert.Null(kept.NotesPerDay(100, false));
+        Assert.Null(kept.NormalDailyAed);
+        Assert.Equal((3000, true), (kept.MaxFor(100)!.Value, kept.NeverOrder));
+        Assert.Same(Data, Data.ForUsage("workbook"));
     }
 
     [Fact]

@@ -66,7 +66,7 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
                 var mean = sf.Mean;
                 var source = !sf.ColdStart ? ForecastSources.Model : mean.Any(x => x > 0) ? ForecastSources.ShortHistory : ForecastSources.None;
                 var current = (int)g.Sum(u => u.Notes);
-                var wb = workbook.GetValueOrDefault(a.AtmId);
+                var wb = workbook.GetValueOrDefault(a.AtmId)?.ForUsage(s.Workbook.Usage);
                 states.Add(new(g.Key, current, (int)(_cf.CassetteCapacity * g.Count()), g.All(u => u.Loaded != null) ? g.Sum(u => u.Loaded!.Value) : null, sf.Mean, !sf.ColdStart));
                 // too little history for the models: use the workbook's usage for this ATM where it has one
                 if (sf.ColdStart && wb?.NotesPerDay(g.Key, false) != null)
@@ -82,7 +82,7 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
                 confSum += (1 - Math.Min(1, sf.EnsembleWape)) * 100 * (sf.ColdStart ? 0.5 : 1); confN++;
             }
             if (denoms.Count == 0) continue;
-            var data = workbook.GetValueOrDefault(a.AtmId);
+            var data = workbook.GetValueOrDefault(a.AtmId)?.ForUsage(s.Workbook.Usage);
             var (confirmed, unconfirmed) = LoadingRules.Baseline(baselines.GetValueOrDefault(a.AtmId), a.LastReplenishmentUtc);
             var loadedAt = a.LastReplenishmentUtc;
             if (confirmed != null)

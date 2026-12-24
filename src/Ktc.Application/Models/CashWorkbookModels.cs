@@ -18,6 +18,10 @@ public record CashAtmData(decimal? NormalDailyAed, decimal? PeakDailyAed, IReadO
             ? (double)aed.Value * share / (double)denomination : null;
     }
     public int? MaxFor(decimal denomination) => Max.TryGetValue((int)denomination, out var n) ? n : null;
+
+    /// <summary>The same data without the usage rates and note mix unless Workbook.Usage is "Workbook"; note limits and order marks always stay.</summary>
+    public CashAtmData ForUsage(string? usage) => string.Equals(usage, "Workbook", StringComparison.OrdinalIgnoreCase)
+        ? this : this with { NormalDailyAed = null, PeakDailyAed = null, Mix = new Dictionary<int, double>() };
 }
 
 public record CashWorkbookIssue(int Row, string Atm, bool Rejected, string Message);

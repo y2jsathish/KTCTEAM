@@ -65,8 +65,8 @@ public static class OrderRules { public const string Planner = "Planner", Workbo
 /// <summary>Settings of the cash workbook's order rule. Its thresholds are the shared ones above (45%, 20%, 2 days, 75%, bundle size).</summary>
 public class WorkbookRuleSettings
 {
-    /// <summary>"Workbook" uses the imported rates (the workbook's own behaviour); "Portal" uses the portal's forecast.</summary>
-    public string Usage { get; set; } = "Workbook";
+    /// <summary>"Portal" (default) forecasts from KTC data only. "Workbook" also lets the imported usage rates and note mix feed forecasts, under either order rule.</summary>
+    public string Usage { get; set; } = "Portal";
     public string LoadModel { get; set; } = "FullSwap";              // "FullSwap" or "TopUp"
     public int OrderDateOffsetDays { get; set; } = 1;                // order date = today + this (the workbook orders for tomorrow)
     public List<DenominationClamp> Clamps { get; set; } = new() { new() { Denomination = 100, MinNotes = 1500, MaxNotes = 3000 } };

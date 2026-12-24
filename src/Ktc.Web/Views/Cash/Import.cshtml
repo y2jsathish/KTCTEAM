@@ -1,7 +1,7 @@
 @{ ViewData["Title"] = "Import cash workbook"; }
 <div class="page-h"><h4>Import cash workbook</h4><span class="ms-auto"></span><a class="btn btn-sm btn-outline-secondary" href="/Cash"><i class="bi bi-arrow-left"></i> Cash forecast</a></div>
 <div class="alert alert-info py-2 small mb-2"><i class="bi bi-info-circle"></i> Reads the <b>Machines</b> sheet: usage per day, note mix, maximum notes, never order / always add and default slot per ATM, plus the <b>TG Machines</b> sheet, matched to the portal by ATM name.
-  Rates are used only where the portal has not measured an ATM's usage yet. No macro is run. <b>Check</b> changes nothing.</div>
+  Forecasts use KTC data. Imported usage rates and note mix are used only when the planning rules set <code>Workbook.Usage</code> to <code>Workbook</code>; note limits and order marks always apply. No macro is run. <b>Check</b> changes nothing.</div>
 <div class="cardx">
   <div class="d-flex flex-wrap gap-2 align-items-center">
     <input type="file" id="wbFile" class="form-control form-control-sm w-auto" accept=".xlsx,.xlsm" aria-label="Workbook file">
