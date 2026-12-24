@@ -277,6 +277,14 @@ public class CashForecastTests
     }
 
     [Fact]
+    public void A_snapshot_days_after_the_replenishment_is_not_the_loaded_count()
+    {
+        var input = In(new[] { U("1", 1000, 1, "Dispense") }, new[] { S(0, "1", 1000, 1) }) with { LastReplenishmentUtc = Now.AddDays(-3) };
+        var u = CashForecastRules.Build(input, O).Units[0];
+        Assert.Null(u.Loaded);
+    }
+
+    [Fact]
     public void Loaded_falls_back_to_the_highest_snapshot_since_the_replenishment_and_gives_a_rate()
     {
         var input = In(new[] { U("1", 100, 1200, "Dispense") }, new[] { S(-3, "1", 100, 500), S(-2, "1", 100, 2000), S(-1, "1", 100, 1600) }) with { LastReplenishmentUtc = Now.AddDays(-2.5) };
@@ -565,6 +573,18 @@ public class CashForecastTests
         Assert.NotEqual(CashForecastRules.StatusOut, f.Status);
         // an empty cassette of a single device stays empty
         var g = CashForecastRules.Build(In(new[] { L("Cash Dispenser", "4", 100, 0), L("Cash Dispenser", "5", 500, 216) }), O);
+        Assert.Equal(2, g.Units.Count);
+    }
+    [Fact]
+    public void RecyclerWithAnEmptyCassetteIsStillCountedOnce()
+    {
+        static CashUnitLevel L(string dev, string unit, decimal v, long n) => new(dev, unit, "Type 5", "OK", v, n, Now);
+        var f = CashForecastRules.Build(In(new[] {
+            L("Cash Dispenser", "4", 100, 1795), L("Cash Dispenser", "5", 500, 216), L("Cash Dispenser", "6", 1000, 0),
+            L("Cash Acceptor", "8", 100, 1797), L("Cash Acceptor", "9", 500, 216), L("Cash Acceptor", "10", 1000, 0) }), O);
+        Assert.Equal(new[] { "4", "5", "6" }, f.Units.Select(u => u.Unit).OrderBy(u => u));
+        var g = CashForecastRules.Build(In(new[] {
+            L("Cash Dispenser", "4", 100, 0), L("Cash Dispenser", "5", 500, 0), L("Cash Acceptor", "8", 100, 0), L("Cash Acceptor", "9", 500, 0) }), O);
         Assert.Equal(2, g.Units.Count);
     }
 }
