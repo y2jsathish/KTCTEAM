@@ -92,6 +92,7 @@ public partial class CashPlanService : ICashPlanService, ICashViewsService
             }
             var rule = AtmRules.For(s, data, states, loadedAt, a.GeneratedUtc, nowUtc);
             if (unconfirmed) rule.Check.Add("KTC shows a later replenishment than the last confirmed loading");
+            if (a.StaleReading != null) rule.Check.Add("the cash reading is stale");
             if (rule.Check.Count > 0) toCheck.Add($"{a.AtmName} ({string.Join("; ", rule.Check)})");
             if (data?.NeverOrder == true) never.Add(a.AtmName);
             inputs.Add(new PlanInput

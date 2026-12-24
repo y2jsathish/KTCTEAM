@@ -168,6 +168,10 @@ public class CashForecastOptions
     public int RefreshMinutes { get; set; } = 60;
     /// <summary>Older days not stored yet that one run reads from KTC (one call per day, newest first). Lower it if KTC is slow; the history then fills over more runs.</summary>
     public int MaxBackfillDaysPerRun { get; set; } = 3;
+    /// <summary>The currency forecast. Cassettes and transactions that name another 3-letter currency are left out.</summary>
+    public string Currency { get; set; } = "AED";
+    /// <summary>A cash reading whose newest KTC timestamp is older than this many hours is flagged as stale (0 = off).</summary>
+    public int StaleReadingHours { get; set; } = 24;
     /// <summary>A cassette counts as out of cash at or below this many notes.</summary>
     public long LowNotes { get; set; } = 50;
     /// <summary>Suggested visit = earliest run-out minus this many days.</summary>

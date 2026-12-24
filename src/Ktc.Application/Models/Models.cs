@@ -290,7 +290,7 @@ public record AtmReplenishment(string AtmId, string AtmName, DateTime? LastReple
 public record KtcLoad(string? Unit, decimal? Denomination, long Notes, DateTime? TimeUtc);
 
 /// <summary>One cash unit (cassette) as KTC reports it now. Value is the note value; Amount = Value x Count.</summary>
-public record CashUnitLevel(string Device, string Unit, string Type, string Status, decimal? Value, long Count, DateTime? UpdatedUtc)
+public record CashUnitLevel(string Device, string Unit, string Type, string Status, decimal? Value, long Count, DateTime? UpdatedUtc, string? Currency = null)
 {
     public decimal? Amount => Value is > 0 ? Value * Count : null;
 }

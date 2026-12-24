@@ -559,6 +559,10 @@ public class KtcDataService : IKtcDataService
         var names = cashRows.Count > 0 ? await HardwareNamesAsync(cashRows, ct) : null;
         var unitTypes = cashRows.Count > 0 ? await NamedListAsync("api/v1/CashUnitType", ct) : new();
         var unitStatus = cashRows.Count > 0 ? await NamedListAsync("api/v1/CashUnitStatus", ct) : new();
+        // CurrencyID -> code, only when a unit names one (0 = none)
+        static string CurrencyOf(JsonElement e) => KtcJson.NormId(KtcJson.Str(e, "CurrencyID", "CurrencyId"));
+        var currencies = cashRows.Any(e => CurrencyOf(e) is not ("" or "0"))
+            ? await NamedListAsync("api/v1/Currency", ct, "Code", "CurrencyCode", "ISOCode", "Name", "Description") : new();
         var units = new List<CashUnitLevel>();
         foreach (var e in cashRows)
         {
@@ -569,7 +573,8 @@ public class KtcDataService : IKtcDataService
             var val = KtcJson.Dbl(e, double.NaN, "Value", "Denomination", "NoteValue", "CurrencyValue");
             units.Add(new CashUnitLevel(dev, unit.Length > 0 ? unit : "?", unitTypes.GetValueOrDefault(tid) ?? (tid.Length > 0 ? "Type " + tid : ""),
                 unitStatus.GetValueOrDefault(sid) ?? (sid.Length > 0 ? "Status " + sid : ""), double.IsNaN(val) || val <= 0 ? null : (decimal)val,
-                (long)Math.Max(0, KtcJson.Dbl(e, 0, "Count", "CurrentCount", "Notes")), KtcJson.Date(e, "Timestamp", "TimeStamp")));
+                (long)Math.Max(0, KtcJson.Dbl(e, 0, "Count", "CurrentCount", "Notes")), KtcJson.Date(e, "Timestamp", "TimeStamp"),
+                currencies.GetValueOrDefault(CurrencyOf(e))));
         }
         units = units.OrderBy(u => CounterRules.ClassRank(CounterRules.XfsClass(u.Device) ?? "")).ThenBy(u => u.Device).ThenBy(u => int.TryParse(u.Unit, out var n) ? n : 999).ThenBy(u => u.Unit).ToList();
         return units;

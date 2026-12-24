@@ -25,6 +25,29 @@ public static class CashForecastRules
     /// <summary>A cash unit customers are paid from: it has a note value and is not a reject / retract / cash-in unit.</summary>
     public static bool IsDispensing(CashUnitLevel u) => u.Value is > 0 && !NotDispensing.IsMatch(u.Type) && !NotDispensing.IsMatch(u.Unit);
 
+    /// <summary>True only when KTC names a 3-letter currency that is not <paramref name="currency"/>; an unnamed or unreadable one is not treated as foreign.</summary>
+    public static bool IsForeign(string? named, string currency) =>
+        named is { Length: 3 } && named.All(char.IsAsciiLetter) && !named.Equals(currency, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The transactions cash usage is counted from: each one once (by ATM and id), none in another currency, and without reversals.
+    /// A successful reversal also cancels the withdrawal or deposit it reverses: the latest one before it in the same session with the
+    /// same amount. A reversal that cannot be matched that way cancels nothing.
+    /// </summary>
+    public static List<TransactionDto> CleanCash(IEnumerable<TransactionDto> tx, string currency = "AED")
+    {
+        var once = tx.DistinctBy(t => (t.AtmId, t.Id)).Where(t => !IsForeign(t.Currency, currency)).OrderBy(t => t.TimeUtc).ToList();
+        static bool Reversal(TransactionDto t) => t.Type.Contains("revers", StringComparison.OrdinalIgnoreCase);
+        var keep = once.Where(t => !Reversal(t)).ToList();
+        foreach (var r in once.Where(t => Reversal(t) && t.Success && t.SessionId.Length > 0))
+        {
+            var at = keep.FindLastIndex(t => t.Success && t.AtmId == r.AtmId && t.SessionId == r.SessionId && t.TimeUtc <= r.TimeUtc
+                && CounterRules.IsCashTransaction(t) && (r.Amount is null or 0 || t.Amount == Math.Abs(r.Amount.Value)));
+            if (at >= 0) keep.RemoveAt(at);
+        }
+        return keep;
+    }
+
     /// <summary>
     /// Notes per day from the daily snapshots of one unit: the drops between consecutive snapshots, over the days they span.
     /// Intervals where the count went up (replenishment or recycled deposits) are left out, usage and days alike.
@@ -130,6 +153,21 @@ public static class CashForecastRules
         var warnings = new List<string>();
         var factors = WeekdayFactors(i.Daily, o.MinDaysForWeekdayPattern);
         var disp = i.Units.Where(IsDispensing).ToList();
+        string? foreignCash = null, stale = null;
+        var foreign = disp.Where(u => IsForeign(u.Currency, o.Currency)).ToList();
+        if (foreign.Count > 0)
+        {
+            disp = disp.Except(foreign).ToList();
+            foreignCash = $"{foreign.Count} cassette(s) hold another currency and are left out of the {o.Currency} forecast: {string.Join(", ", foreign.Select(u => $"{u.Unit} ({u.Value:0.##} {u.Currency!.ToUpperInvariant()})"))}.";
+            warnings.Add(foreignCash);
+        }
+        // the newest timestamp: KTC may only update the units whose count changed
+        var read = disp.Select(u => u.UpdatedUtc).Where(t => t.HasValue).DefaultIfEmpty().Max();
+        if (o.StaleReadingHours > 0 && read is { } at && i.NowUtc - at > TimeSpan.FromHours(o.StaleReadingHours))
+        {
+            stale = $"KTC's newest cash reading is from {at:yyyy-MM-dd HH:mm} UTC, more than {o.StaleReadingHours} hours old, so the balance may not be current.";
+            warnings.Add(stale);
+        }
         // the same cassettes reported by two components (e.g. Component 7 units 4-6 and Component 6 units 8-10 on one ATM): every dispensing
         // unit of one device has a unit on the other device with the same note value and the same non-zero count (unit numbers may differ).
         // The cash is counted once, from the Cash Dispenser (else a device that is not an acceptor/recycler, else the first).
@@ -310,7 +348,7 @@ public static class CashForecastRules
         var confidence = rated.Count == 0 ? "None" : rated.OrderByDescending(u => ConfidenceRank(u.Confidence)).First().Confidence;
         return new AtmCashForecast(i.AtmId, i.AtmName, i.Client, i.NowUtc, i.LastReplenishmentUtc,
             disp.Sum(u => u.Amount ?? 0), disp.Sum(u => u.Count), units, first?.RunOutUtc, first?.DaysLeft, status, confidence, factors != null,
-            Suggest(units, i.NowUtc, o), warnings, factors, ByDenomination(units, o, factors, i.NowLocal, i.NowUtc), StatusReason(units, o), countersNote);
+            Suggest(units, i.NowUtc, o), warnings, factors, ByDenomination(units, o, factors, i.NowLocal, i.NowUtc), StatusReason(units, o), countersNote, stale, foreignCash);
     }
 
     /// <summary>
@@ -447,10 +485,10 @@ public static class CashForecastRules
     /// Actual cash per portal-local day from successful customer transactions (CounterRules decides what counts): cash withdrawals,
     /// cash deposits and cheque deposits, with their amounts.
     /// </summary>
-    public static List<CashDailyPoint> Daily(IEnumerable<TransactionDto> tx, Func<DateTime, DateTime> toLocal, DateTime todayLocal)
+    public static List<CashDailyPoint> Daily(IEnumerable<TransactionDto> tx, Func<DateTime, DateTime> toLocal, DateTime todayLocal, string currency = "AED")
     {
         const string W = "Cash withdrawals", D = "Cash deposits", C = "Cheque deposits";
-        return tx.Where(t => t.Success && !CounterRules.IsSupervisorType(t.Type))
+        return CleanCash(tx, currency).Where(t => t.Success && !CounterRules.IsSupervisorType(t.Type))
             .Select(t => (Day: toLocal(t.TimeUtc).Date, Names: CounterRules.CountersFor(t).ToList(), t.Amount))
             .Where(x => x.Names.Contains(W) || x.Names.Contains(D) || x.Names.Contains(C))
             .GroupBy(x => x.Day).OrderBy(g => g.Key)
@@ -462,8 +500,8 @@ public static class CashForecastRules
     }
 
     /// <summary>Cash withdrawals per local day and hour of one ATM's transactions.</summary>
-    public static List<(DateTime Day, int Hour, int Withdrawals, decimal Amount)> Hourly(IEnumerable<TransactionDto> tx, Func<DateTime, DateTime> toLocal) =>
-        tx.Where(t => t.Success && !CounterRules.IsSupervisorType(t.Type) && CounterRules.CountersFor(t).Contains("Cash withdrawals"))
+    public static List<(DateTime Day, int Hour, int Withdrawals, decimal Amount)> Hourly(IEnumerable<TransactionDto> tx, Func<DateTime, DateTime> toLocal, string currency = "AED") =>
+        CleanCash(tx, currency).Where(t => t.Success && !CounterRules.IsSupervisorType(t.Type) && CounterRules.CountersFor(t).Contains("Cash withdrawals"))
             .Select(t => (L: toLocal(t.TimeUtc), t.Amount)).GroupBy(x => (x.L.Date, x.L.Hour))
             .Select(g => (g.Key.Date, g.Key.Hour, g.Count(), g.Sum(x => x.Amount ?? 0))).OrderBy(x => x.Date).ThenBy(x => x.Hour).ToList();
 
