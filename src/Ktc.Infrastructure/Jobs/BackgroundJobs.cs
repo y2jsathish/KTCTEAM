@@ -115,7 +115,10 @@ public class CashSnapshotJob : BackgroundService
                 var stale = _o.RefreshMinutes > 0 && (last == null || DateTime.UtcNow - last.UpdatedUtc >= TimeSpan.FromMinutes(_o.RefreshMinutes));
                 var daily = Due(last == null ? null : _clock.ToLocal(last.UpdatedUtc), nowLocal, _o.SnapshotHour, startup);
                 if (daily || stale)
+                {
                     await scope.ServiceProvider.GetRequiredService<ICashForecastService>().RunAsync(startup ? "start-up" : daily ? "daily snapshot" : "hourly refresh", stop);
+                    await scope.ServiceProvider.GetRequiredService<Ktc.Application.CashPlan.ICashViewsService>().RecordForecastAsync(stop);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _log.LogError(ex, "Cash snapshot cycle failed"); }

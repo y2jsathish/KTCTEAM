@@ -49,8 +49,8 @@
  function accuracy(d){
   const w=d.rows.filter(r=>r.workbook&&r.workbook.wape!=null), m=d.rows.filter(r=>r.modelWape!=null);
   const mid=a=>{if(!a.length)return null;const s=a.slice().sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
-  $('kpis').innerHTML=kpi('ATMs compared with workbook',w.length)+kpi('Typical workbook error',pct(mid(w.map(r=>r.workbook.wape))))+kpi('ATMs with a model back-test',m.length)+kpi('Typical model error',pct(mid(m.map(r=>r.modelWape))))+kpi('Days compared (max)',d.window);
-  table(null,d.rows.map(r=>`<tr><td>${link(r.atmId,r.atmName)}</td><td>${K.esc(r.client)}</td>${num(r.workbook?.wape,pct)}${num(r.workbook?.bias,pct)}${num(r.workbook?.days)}${num(r.modelWape,pct)}${num(r.modelHistoryDays)}</tr>`).join(''),[[2,'desc']]);
+  $('kpis').innerHTML=kpi('ATMs compared with workbook',w.length)+kpi('Typical workbook error',pct(mid(w.map(r=>r.workbook.wape))))+kpi('ATMs with a model back-test',m.length)+kpi('Typical model error',pct(mid(m.map(r=>r.modelWape))))+kpi('Days compared (max)',d.window)+kpi('Typical next-day error (recorded)',pct(mid(d.rows.filter(r=>r.recorded&&r.recorded.wape!=null).map(r=>r.recorded.wape))));
+  table(null,d.rows.map(r=>`<tr><td>${link(r.atmId,r.atmName)}</td><td>${K.esc(r.client)}</td>${num(r.workbook?.wape,pct)}${num(r.workbook?.bias,pct)}${num(r.workbook?.days)}${num(r.modelWape,pct)}${num(r.modelHistoryDays)}${num(r.recorded?.wape,pct)}${num(r.recorded?.days)}</tr>`).join(''),[[2,'desc']]);
  }
  function exceptions(d){
   const c=s=>d.items.filter(i=>i.severity===s).length;
