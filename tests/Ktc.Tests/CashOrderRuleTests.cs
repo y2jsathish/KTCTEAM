@@ -27,6 +27,28 @@ public class CashOrderRuleTests
         });
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Under_the_workbook_rule_a_low_neighbour_is_a_hint_and_not_an_order(bool neverOrder)
+    {
+        var s = Workbook();
+        PlanInput Atm(string id, int notes100, bool never)
+        {
+            var states = new[] { new AtmDenomState(100, notes100, 5000, 3000, new double[14], false), new AtmDenomState(500, id == "1" ? 800 : 940, 5000, 2000, new double[14], false) };
+            var rule = AtmRules.For(s, Data with { NeverOrder = never }, states, Now.AddDays(-2), Now, Now);
+            return new PlanInput
+            {
+                AtmId = id, AtmName = "ATM-" + id, SiteId = "site", Settings = s, AsOfUtc = Now, Rule = rule.Apply, FillBaseValue = rule.FillBaseValue, NoSameSiteAddOn = rule.NoSameSite, NeverOrder = never,
+                Denominations = states.Select(d => new DenomInput { Denomination = d.Denomination, CurrentNotes = d.Current, CapacityNotes = d.Capacity, DailyMean = d.DailyNotes }).ToList(),
+            };
+        }
+        // ATM-1 is at 42% and ordered; ATM-2 is at 48%: above the order threshold, within the same-site one
+        var fleet = ReplenishmentPlanner.PlanFleet(new[] { Atm("1", 1500, false), Atm("2", 1540, neverOrder) });
+        var visit = Assert.Single(fleet.Visits);
+        Assert.Equal("1", visit.AtmId);
+        Assert.Equal(!neverOrder, visit.Comments.Any(c => c.StartsWith("Same-site hint: ATM-2")));
+    }
+
     [Fact]
     public void By_default_imported_rates_and_mix_do_not_feed_forecasts_but_limits_and_marks_stay()
     {
